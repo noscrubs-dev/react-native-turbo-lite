@@ -133,6 +133,8 @@ export class TurboLiteRuntime {
     { controller: AbortController; id: number }
   >();
   readonly #frameStates = new Map<string, TurboLiteFrameSnapshot>();
+  /** The React key of each Frame. A Frame that was drawn again has a new one. */
+  readonly #frameKeys = new Map<string, string>();
   readonly #preparedFrames = new Map<string, PreparedFrame>();
   readonly #preloadRequests = new Map<string, PreloadRequest>();
   #nextRequest = 0;
@@ -982,14 +984,23 @@ export class TurboLiteRuntime {
   #syncFrames(): void {
     const next = new Map<string, TurboLiteFrameSnapshot>();
     if (this.#tree !== undefined) {
-      for (const frame of collectFrames(this.#tree)) {
+      for (const { key, ...frame } of collectFrames(this.#tree)) {
         const current = this.#frameStates.get(frame.id);
+        const wasRedrawn = this.#frameKeys.get(frame.id) !== key;
+        this.#frameKeys.set(frame.id, key);
         if (
           current !== undefined &&
           current.src === frame.src &&
           current.loading === frame.loading
         ) {
-          next.set(frame.id, current);
+          // The new markup has only the placeholder, so the Frame loads again. A
+          // running request goes on, because its answer fills the new Frame.
+          const isPlaceholder =
+            wasRedrawn && frame.src !== undefined && current.state === "loaded";
+          next.set(
+            frame.id,
+            isPlaceholder ? { ...current, state: "idle" } : current,
+          );
         } else {
           if (current !== undefined) {
             const slot = `frame:${frame.id}`;
@@ -1009,6 +1020,7 @@ export class TurboLiteRuntime {
     for (const [id] of this.#frameStates) {
       if (next.has(id)) continue;
       this.#requests.get(`frame:${id}`)?.controller.abort();
+      this.#frameKeys.delete(id);
       this.#preloadRequests.get(id)?.controller.abort();
       this.#preloadRequests.delete(id);
       this.#preparedFrames.delete(id);

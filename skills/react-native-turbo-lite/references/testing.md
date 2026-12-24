@@ -31,6 +31,7 @@ Rails response, and a device screenshot does not prove cancellation races.
 | Refresh | Current document reloads in place; no duplicate Back entry |
 | Button value | `submit({ name, value })` sends the value after the fields, once; a value set in the same event is sent |
 | Eager Frame | Automatic request with matching `Turbo-Frame` header |
+| Nested Frame | After its outer Frame or section is replaced, an eager Frame loads again and a lazy one loads at the next `load()` |
 | Lazy Frame | No request before visibility; load after visibility |
 | Preload | UI/history unchanged; later load makes no second request |
 | GET form | Ordered fields replace the action query; full document pushes |

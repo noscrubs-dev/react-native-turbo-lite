@@ -1305,3 +1305,159 @@ describe("TurboLiteRuntime requests", () => {
     expect(errors.at(-1)?.code).toBe("http");
   });
 });
+
+const STREAM = "text/vnd.turbo-stream.html";
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const post = (action: string, frame?: string) => ({
+  action,
+  entries: [] as const,
+  method: "post" as const,
+  ...(frame === undefined ? {} : { frame }),
+});
+
+describe("TurboLiteRuntime Frames in redrawn content", () => {
+  /** A loaded Frame `inner` in the Frame `outer`. */
+  const nested = async (loading: "eager" | "lazy") => {
+    const inner = (text: string) =>
+      `<turbo-frame id="inner" src="/inner" loading="${loading}"><Text>${text}</Text></turbo-frame>`;
+    const box = `<View id="box">${inner("Placeholder")}</View>`;
+    const outer = `<turbo-frame id="outer">${box}<Text id="other">Other</Text></turbo-frame>`;
+    const stream = (action: string, target: string, content: string) =>
+      response(
+        `<turbo-stream action="${action}" target="${target}"><template>${content}</template></turbo-stream>`,
+        { contentType: STREAM },
+      );
+    const answers: Record<string, () => Response> = {
+      "/invalid": () => response(outer, { status: 422 }),
+      "/link": () => response(outer),
+      "/other": () => stream("update", "other", "Changed"),
+      "/page": () => response(`<Screen>${outer}</Screen>`),
+      "/replace": () => stream("replace", "box", box),
+      "/update": () => stream("update", "box", inner("Placeholder")),
+    };
+    const urls: string[] = [];
+    const open = new Map<string, (value: Response) => void>();
+    const held = new Set<string>();
+    let version = 0;
+    const answerFor = (url: string): Response =>
+      answers[url]?.() ??
+      response(inner(url === "/inner" ? `Real ${++version}` : url));
+    const runtime = new TurboLiteRuntime({
+      baseUrl: "https://app.test",
+      fetch: async (input) => {
+        const url = input.replace("https://app.test", "");
+        urls.push(url);
+        if (!held.has(url)) return answerFor(url);
+        return new Promise((resolve) => open.set(url, resolve));
+      },
+    });
+    await runtime.load("/page");
+    await settle();
+    if (loading === "lazy") await runtime.loadFrame("inner");
+    const shown = () => [
+      textContent(nodeById(runtime.getSnapshot().tree, "inner")),
+      runtime.getSnapshot().frames.inner?.state,
+    ];
+    expect(shown()).toEqual(["Real 1", "loaded"]);
+    urls.length = 0;
+    return {
+      answer: async (url: string, value = answerFor(url)) => {
+        open.get(url)?.(value);
+        await settle();
+      },
+      hold: (url: string) => held.add(url),
+      runtime,
+      shown,
+      urls,
+    };
+  };
+  type Runtime = TurboLiteRuntime;
+  const redraws: Array<[string, (runtime: Runtime) => Promise<unknown>]> = [
+    ["a link", (runtime) => runtime.visit("/link", { frame: "outer" })],
+    ["a rejected form", (runtime) => runtime.submit(post("/invalid", "outer"))],
+    ["a replace Stream", (runtime) => runtime.submit(post("/replace"))],
+    ["an update Stream", (runtime) => runtime.submit(post("/update"))],
+  ];
+
+  it.each(redraws)("loads an eager Frame again after %s", async (_, redraw) => {
+    const { runtime, shown, urls } = await nested("eager");
+    await redraw(runtime);
+    await settle();
+    expect(shown()).toEqual(["Real 2", "loaded"]);
+    expect(urls.filter((url) => url === "/inner")).toHaveLength(1);
+  });
+
+  it.each(redraws)(
+    "lets a lazy Frame load again after %s",
+    async (_, redraw) => {
+      const { runtime, shown, urls } = await nested("lazy");
+      await redraw(runtime);
+      await settle();
+      expect(shown()).toEqual(["Placeholder", "idle"]);
+      expect(urls).not.toContain("/inner");
+      await runtime.loadFrame("inner");
+      expect(shown()).toEqual(["Real 2", "loaded"]);
+    },
+  );
+
+  it("keeps a Frame that was not redrawn", async () => {
+    const { runtime, shown, urls } = await nested("eager");
+    await runtime.submit(post("/other"));
+    await settle();
+    expect(shown()).toEqual(["Real 1", "loaded"]);
+    expect(urls).toEqual(["/other"]);
+  });
+
+  it("shows the answer of a request that started before the redraw", async () => {
+    const { answer, hold, runtime, shown, urls } = await nested("eager");
+    hold("/plan-b");
+    void runtime.visit("/plan-b", { frame: "inner" });
+    await runtime.visit("/link", { frame: "outer" });
+    await settle();
+    expect(shown()).toEqual(["Placeholder", "loading"]);
+    await answer("/plan-b");
+    expect(shown()).toEqual(["/plan-b", "loaded"]);
+    expect(urls).toEqual(["/plan-b", "/link"]);
+  });
+
+  it("does not repeat a failed load of an eager Frame", async () => {
+    const { answer, hold, runtime, shown, urls } = await nested("eager");
+    hold("/inner");
+    await runtime.visit("/link", { frame: "outer" });
+    await answer("/inner", response("<turbo-frame", { status: 500 }));
+    await settle();
+    expect(shown()).toEqual(["Placeholder", "idle"]);
+    expect(urls.filter((url) => url === "/inner")).toHaveLength(1);
+  });
+
+  it("keeps a preloaded Frame ready", async () => {
+    const { runtime, shown, urls } = await nested("lazy");
+    await runtime.visit("/link", { frame: "outer" });
+    await runtime.preloadFrame("inner");
+    await runtime.visit("/link", { frame: "outer" });
+    expect(shown()).toEqual(["Placeholder", "preloaded"]);
+    await runtime.loadFrame("inner");
+    expect(shown()).toEqual(["Real 2", "loaded"]);
+    expect(urls.filter((url) => url === "/inner")).toHaveLength(1);
+  });
+
+  it("does not change a Frame without a src, which has its content", async () => {
+    const runtime = new TurboLiteRuntime({
+      baseUrl: "https://app.test",
+      fetch: async () =>
+        response(
+          '<Screen><turbo-frame id="outer"><turbo-frame id="inner">Content</turbo-frame></turbo-frame></Screen>',
+        ),
+    });
+    await runtime.load("/page");
+    await runtime.visit("/link", { frame: "outer" });
+    expect(runtime.getSnapshot().frames.inner?.state).toBe("loaded");
+  });
+
+  it("does not show the internal key", async () => {
+    const { runtime } = await nested("lazy");
+    expect(
+      Object.keys(runtime.getSnapshot().frames.inner ?? {}).sort(),
+    ).toEqual(["id", "loading", "src", "state"]);
+  });
+});

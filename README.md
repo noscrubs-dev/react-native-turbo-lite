@@ -201,6 +201,10 @@ function FrameBoundary() {
 it or change navigation. A later `load()` commits that prepared response without
 a second request. A new document invalidates prepared Frames.
 
+A Frame can be inside another Frame or a section that Rails replaces. When that
+content is redrawn, the inner Frame starts with its placeholder and loads its `src`
+again: an eager one at once, a lazy one at the next `load()`.
+
 ## Component renderer
 
 The renderer adapts one application-owned component map:
