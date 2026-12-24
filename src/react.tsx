@@ -16,6 +16,7 @@ import { createTurboLiteRouterRuntime, TurboLiteRuntime } from "./runtime.js";
 import { normalizeTagName } from "./tags.js";
 import type {
   FormEntry,
+  Submitter,
   TurboLiteErrorHandler,
   TurboLiteFormController,
   TurboLiteFormSubmission,
@@ -415,47 +416,54 @@ function FormBoundary({
     },
     [],
   );
-  const submit = useCallback(() => {
-    if (rawMethod !== "get" && rawMethod !== "post") {
-      report?.(
-        new TurboLiteError(
-          "http",
-          `Unsupported Turbo Lite form method: ${rawMethod}`,
-          { url },
+  const submit = useCallback(
+    (submitter?: Submitter) => {
+      if (rawMethod !== "get" && rawMethod !== "post") {
+        report?.(
+          new TurboLiteError(
+            "http",
+            `Unsupported Turbo Lite form method: ${rawMethod}`,
+            { url },
+          ),
+        );
+        return;
+      }
+      if (
+        enctype !== undefined &&
+        enctype !== "application/x-www-form-urlencoded"
+      ) {
+        report?.(
+          new TurboLiteError(
+            "http",
+            `Unsupported Turbo Lite form encoding: ${enctype}`,
+            { url },
+          ),
+        );
+        return;
+      }
+      const values = fields.entries();
+      // `onPress={submit}` passes its event here, which has no `name`.
+      if (submitter?.name)
+        values.push([submitter.name, String(submitter.value ?? "")]);
+      const entries = Object.freeze(
+        values.map(([name, value]) =>
+          Object.freeze([name, value] as FormEntry),
         ),
       );
-      return;
-    }
-    if (
-      enctype !== undefined &&
-      enctype !== "application/x-www-form-urlencoded"
-    ) {
-      report?.(
-        new TurboLiteError(
-          "http",
-          `Unsupported Turbo Lite form encoding: ${enctype}`,
-          { url },
-        ),
-      );
-      return;
-    }
-    const entries = Object.freeze(
-      fields
-        .entries()
-        .map(([name, value]) => Object.freeze([name, value] as FormEntry)),
-    );
-    const next = Object.freeze<TurboLiteFormSubmission>({
-      action,
-      entries,
-      method,
-      ...(frame === undefined ? {} : { frame }),
-    });
-    const id = ++submissionId.current;
-    setSubmission(next);
-    void runtime.submit(next).finally(() => {
-      if (submissionId.current === id) setSubmission(undefined);
-    });
-  }, [action, enctype, fields, frame, method, rawMethod, report, runtime, url]);
+      const next = Object.freeze<TurboLiteFormSubmission>({
+        action,
+        entries,
+        method,
+        ...(frame === undefined ? {} : { frame }),
+      });
+      const id = ++submissionId.current;
+      setSubmission(next);
+      void runtime.submit(next).finally(() => {
+        if (submissionId.current === id) setSubmission(undefined);
+      });
+    },
+    [action, enctype, fields, frame, method, rawMethod, report, runtime, url],
+  );
   const value = useMemo<FormValue>(
     () => ({
       fields,

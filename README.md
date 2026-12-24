@@ -156,17 +156,23 @@ can use `useTurboLiteRuntime()` directly.
 ## Submitting from code
 
 `submit()` sends the fields as they are at that moment, so a value that was set in
-the same event is included:
+the same event is included. It can also send one more value, as the pressed button
+of an HTML form does:
 
 ```tsx
 const form = useTurboLiteForm()
 const address = useTurboLiteField("address_id")
+
+<Button title="No tip" onPress={() => form.submit({ name: "tip", value: 0 })} />
 
 function save(id: string) {
   address.setValue(id)
   form.submit()
 }
 ```
+
+The extra value goes after the fields and belongs to that submit only. A field with
+the same name is still sent, and Rails uses the last one.
 
 ## Lazy Frames and preloading
 

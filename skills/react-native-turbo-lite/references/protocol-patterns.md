@@ -61,8 +61,15 @@ and optional Frame target. Later field edits cannot change it. The snapshot
 clears when that submission succeeds, fails, or is cancelled; unrelated Frame
 or form requests do not toggle it.
 
+To send one more value with a tap, as an HTML button with a `name` does, pass it to
+`submit()`. It goes after the fields and is not kept:
+
+```tsx
+<Pressable onPress={() => form.submit({ name: "tip", value: 0 })} />
+```
+
 `setValue()` counts at once, so set a value and submit in the same event. Do not add
-a timer or an effect for that.
+a timer, an effect, or a hidden field for that.
 
 ## Frames
 

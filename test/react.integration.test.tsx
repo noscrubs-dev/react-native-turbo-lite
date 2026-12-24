@@ -725,6 +725,39 @@ describe("useTurboLiteForm submit", () => {
     };
     return { field, form, posts };
   };
+  const saved = () =>
+    response(
+      '<turbo-stream action="update" target="status"><template>Saved</template></turbo-stream>',
+      { contentType: "text/vnd.turbo-stream.html" },
+    );
+
+  it("sends one more value after the fields, for that submit only", async () => {
+    const { form, posts } = await renderForm();
+    act(() => form().submit({ name: "tip", value: 0 }));
+    expect(form().submission?.entries).toEqual([
+      ["tip", "10"],
+      ["tip", "0"],
+    ]);
+    expect(Object.isFrozen(form().submission?.entries[1])).toBe(true);
+    await act(async () => posts[0]?.answer(saved()));
+
+    for (const button of [
+      undefined,
+      { name: "save", value: false },
+      { name: "clear" },
+      { name: "", value: "unnamed" },
+    ]) {
+      act(() => form().submit(button));
+      await act(async () => posts.at(-1)?.answer(saved()));
+    }
+    expect(posts.map(({ body }) => body)).toEqual([
+      "tip=10&tip=0",
+      "tip=10",
+      "tip=10&save=false",
+      "tip=10&clear=",
+      "tip=10",
+    ]);
+  });
 
   it("sends a value that was set in the same event", async () => {
     const { field, form, posts } = await renderForm();
