@@ -986,21 +986,16 @@ export class TurboLiteRuntime {
     if (this.#tree !== undefined) {
       for (const { key, ...frame } of collectFrames(this.#tree)) {
         const current = this.#frameStates.get(frame.id);
+        // New markup has only the placeholder, so a loaded Frame loads again.
         const wasRedrawn = this.#frameKeys.get(frame.id) !== key;
         this.#frameKeys.set(frame.id, key);
         if (
           current !== undefined &&
           current.src === frame.src &&
-          current.loading === frame.loading
+          current.loading === frame.loading &&
+          !(wasRedrawn && current.state === "loaded")
         ) {
-          // The new markup has only the placeholder, so the Frame loads again. A
-          // running request goes on, because its answer fills the new Frame.
-          const isPlaceholder =
-            wasRedrawn && frame.src !== undefined && current.state === "loaded";
-          next.set(
-            frame.id,
-            isPlaceholder ? { ...current, state: "idle" } : current,
-          );
+          next.set(frame.id, current);
         } else {
           if (current !== undefined) {
             const slot = `frame:${frame.id}`;
