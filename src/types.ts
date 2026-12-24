@@ -127,11 +127,7 @@ export interface TurboLiteSnapshot {
 
 export type TurboLiteFrameLoading = "eager" | "lazy";
 export type TurboLiteFrameState =
-  | "idle"
-  | "preloading"
-  | "preloaded"
-  | "loading"
-  | "loaded";
+  "idle" | "preloading" | "preloaded" | "loading" | "loaded";
 
 export interface TurboLiteFrameSnapshot {
   readonly id: string;
