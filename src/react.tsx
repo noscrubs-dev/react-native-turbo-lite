@@ -477,19 +477,26 @@ export function useTurboLiteField(
     throw new Error("useTurboLiteField requires a <form> ancestor");
   }
   const [value, setState] = useState(String(initialValue));
+  const latest = useRef(value);
   const token = useRef<symbol | undefined>(undefined);
   useEffect(() => {
-    const registered = form.fields.register(name, value);
+    const registered = form.fields.register(name, latest.current);
     token.current = registered;
-    return () => form.fields.unregister(registered);
+    return () => {
+      token.current = undefined;
+      form.fields.unregister(registered);
+    };
   }, [form.fields, name]);
-  useEffect(() => {
-    if (token.current !== undefined)
-      form.fields.update(token.current, name, value);
-  }, [form.fields, name, value]);
-  const setValue = useCallback((next: string | number | boolean) => {
-    setState(String(next));
-  }, []);
+  const setValue = useCallback(
+    (next: string | number | boolean) => {
+      latest.current = String(next);
+      // Not in an effect, so a submit in the same event sends this value.
+      if (token.current !== undefined)
+        form.fields.update(token.current, name, latest.current);
+      setState(latest.current);
+    },
+    [form.fields, name],
+  );
   return { setValue, value };
 }
 

@@ -61,6 +61,9 @@ and optional Frame target. Later field edits cannot change it. The snapshot
 clears when that submission succeeds, fails, or is cancelled; unrelated Frame
 or form requests do not toggle it.
 
+`setValue()` counts at once, so set a value and submit in the same event. Do not add
+a timer or an effect for that.
+
 ## Frames
 
 Every Frame needs a unique non-empty ID. A Frame response must contain the exact

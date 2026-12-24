@@ -153,6 +153,21 @@ inside the corresponding element and use its hook:
 Those four hooks cover the normal component integration points. Advanced hosts
 can use `useTurboLiteRuntime()` directly.
 
+## Submitting from code
+
+`submit()` sends the fields as they are at that moment, so a value that was set in
+the same event is included:
+
+```tsx
+const form = useTurboLiteForm()
+const address = useTurboLiteField("address_id")
+
+function save(id: string) {
+  address.setValue(id)
+  form.submit()
+}
+```
+
 ## Lazy Frames and preloading
 
 Frames without `loading`, or with `loading="eager"`, load automatically. A lazy
