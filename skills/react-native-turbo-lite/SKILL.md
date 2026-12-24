@@ -61,7 +61,8 @@ from `react-native-turbo-lite/expo-router`, `/react-navigation`, and
 `/react-router`.
 
 - `useTurboLiteLink()` inside an `<a>` boundary.
-- `useTurboLiteField(name)` and `useTurboLiteForm()` inside a `<form>`.
+- `useTurboLiteField(name)` and `useTurboLiteForm()` inside a `<form>`. Do not wait
+  for an effect or timer before `submit()`; it sends values set in the same event.
 - `useTurboLiteFrame()` inside a `<turbo-frame>`.
 
 Use `useTurboLiteRuntime()` or `TurboLiteRuntime` only when the host genuinely
