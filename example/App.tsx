@@ -23,6 +23,7 @@ import {
   useTurboLiteForm,
   useTurboLiteFrame,
   useTurboLiteLink,
+  useTurboLiteRuntime,
 } from "react-native-turbo-lite";
 
 function LinkButton({ label }: { label: string }) {
@@ -80,6 +81,34 @@ function FrameControls() {
   );
 }
 
+function RefreshButtons() {
+  const runtime = useTurboLiteRuntime();
+  return (
+    <View style={styles.frameControls}>
+      <Button
+        onPress={() => void runtime.refresh({ frame: "live" })}
+        title="Refresh Frame"
+      />
+      <Button onPress={() => void runtime.refresh()} title="Refresh page" />
+    </View>
+  );
+}
+
+function TipButtons() {
+  const note = useTurboLiteField("note");
+  const { pending, submit } = useTurboLiteForm();
+  const send = (tip: number) => {
+    note.setValue(`tapped ${tip}`);
+    submit({ name: "tip", value: tip });
+  };
+  return (
+    <View style={styles.frameControls}>
+      <Button disabled={pending} onPress={() => send(5)} title="Tip 5" />
+      <Button disabled={pending} onPress={() => send(0)} title="Tip 0" />
+    </View>
+  );
+}
+
 function Screen({ children }: { children?: ReactNode }) {
   return (
     <ScrollView contentContainerStyle={styles.screen}>{children}</ScrollView>
@@ -122,6 +151,17 @@ const documents: Record<string, string> = {
       <Text id="status">Ready</Text>
       <Panel id="items"><Text>Shirts</Text></Panel>
       <FuturePanel><Text>Unknown wrappers keep their children.</Text></FuturePanel>
+      <a href="/live"><LinkButton label="Open refresh and submit" /></a>
+    </Screen>`,
+  "/live": `
+    <Screen>
+      <Title>Refresh and submit</Title>
+      <Panel>
+        <turbo-frame id="live" src="/live-frame"><Text>Live placeholder</Text></turbo-frame>
+      </Panel>
+      <RefreshButtons/>
+      <form action="/tips" method="post"><TipButtons/></form>
+      <Text id="tip-status">No tip yet</Text>
     </Screen>`,
   "/details": `
     <Screen>
@@ -144,8 +184,44 @@ const documents: Record<string, string> = {
     <Screen><turbo-frame id="lazy-summary"><Text>Lazy Frame loaded from preload</Text></turbo-frame></Screen>`,
 };
 
+const html = (body: string, status = 200) =>
+  new Response(body, { headers: { "Content-Type": "text/html" }, status });
+
+let liveAnswers = 0;
+let innerAnswers = 0;
+
+function liveFetch(path: string, init: RequestInit): Response | undefined {
+  if (path === "/live-frame") {
+    return html(`
+      <turbo-frame id="live">
+        <Text>Live answer ${++liveAnswers}</Text>
+        <turbo-frame id="inner" src="/live-inner"><Text>Inner placeholder</Text></turbo-frame>
+      </turbo-frame>`);
+  }
+  if (path === "/live-inner") {
+    return html(
+      `<turbo-frame id="inner"><Text>Inner answer ${++innerAnswers}</Text></turbo-frame>`,
+    );
+  }
+  if (path === "/tips") {
+    const fields = new URLSearchParams(String(init.body));
+    const isSaved = fields.get("tip") !== "0";
+    const text = isSaved ? "Saved" : "Refused";
+    return new Response(
+      `<turbo-stream action="update" target="tip-status"><template>${text}: ${fields.get("note")}, tip ${fields.get("tip")}</template></turbo-stream>`,
+      {
+        headers: { "Content-Type": "text/vnd.turbo-stream.html" },
+        status: isSaved ? 200 : 422,
+      },
+    );
+  }
+  return undefined;
+}
+
 async function demoFetch(input: string, init: RequestInit): Promise<Response> {
   const url = new URL(input);
+  const live = liveFetch(url.pathname, init);
+  if (live !== undefined) return live;
   if (url.pathname === "/orders" && init.method === "POST") {
     return new Response(JSON.stringify({ location: "/orders/42" }), {
       headers: {
@@ -167,15 +243,14 @@ async function demoFetch(input: string, init: RequestInit): Promise<Response> {
     : url.pathname;
   if (
     init.method === "GET" &&
-    ["/", "/details", "/search", "/orders/42"].includes(url.pathname)
+    ["/", "/details", "/live", "/search", "/orders/42"].includes(url.pathname)
   ) {
     return new Response("Route documents require the /screens namespace", {
       headers: { "Content-Type": "text/plain" },
       status: 404,
     });
   }
-  const body = documents[documentPath] ?? documents["/details"];
-  return new Response(body, { headers: { "Content-Type": "text/html" } });
+  return html(documents[documentPath] ?? documents["/details"] ?? "");
 }
 
 const components = {
@@ -183,9 +258,11 @@ const components = {
   FrameControls,
   LinkButton,
   Panel,
+  RefreshButtons,
   Screen,
   Submit,
   Text,
+  TipButtons,
   Title,
 } as unknown as Record<string, ComponentType<Record<string, unknown>>>;
 

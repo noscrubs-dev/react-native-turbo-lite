@@ -20,6 +20,7 @@ import {
 } from "./tree.js";
 import type {
   FormEntry,
+  RefreshOptions,
   SubmitOptions,
   TurboLiteFrameSnapshot,
   TurboLiteRuntimeOptions,
@@ -95,8 +96,13 @@ function asError(error: unknown, url: string): TurboLiteError {
 
 interface RequestTarget {
   frame?: string;
+  isRefresh?: boolean;
   method: "get" | "post";
   routeUrl?: string;
+}
+
+function requestSlot(frame: string | undefined): string {
+  return frame === undefined ? "document" : `frame:${frame}`;
 }
 
 type InternalRuntimeOptions = TurboLiteRuntimeOptions & {
@@ -137,8 +143,11 @@ export class TurboLiteRuntime {
   readonly #listeners = new Set<() => void>();
   readonly #requests = new Map<
     string,
-    { controller: AbortController; id: number }
+    { controller: AbortController; id: number; isRefresh: boolean }
   >();
+  /** Running form POSTs. Each one ends with false when no refresh may follow. */
+  readonly #saves = new Set<Promise<boolean>>();
+  #isRefreshAsked = false;
   readonly #frameStates = new Map<string, FrameRecord>();
   readonly #preparedFrames = new Map<string, PreparedFrame>();
   readonly #preloadRequests = new Map<string, PreloadRequest>();
@@ -191,22 +200,7 @@ export class TurboLiteRuntime {
     ) {
       return;
     }
-    await this.#request(
-      documentUrl,
-      {
-        headers: {
-          Accept:
-            this.#options.navigation === undefined
-              ? "text/html, application/xhtml+xml"
-              : `${VISIT_MEDIA_TYPE}, text/html, application/xhtml+xml`,
-        },
-        method: "GET",
-      },
-      {
-        method: "get",
-        ...(routeUrl === documentUrl ? {} : { routeUrl }),
-      },
-    );
+    await this.#get(documentUrl, routeUrl === documentUrl ? {} : { routeUrl });
   }
 
   #emit(): void {
@@ -300,24 +294,51 @@ export class TurboLiteRuntime {
       await this.#navigate(history, url);
       return;
     }
-    await this.#request(
+    await this.#get(
       url,
-      {
-        headers: {
-          Accept:
-            options.frame === undefined
-              ? this.#options.navigation === undefined
-                ? "text/html, application/xhtml+xml"
-                : `${VISIT_MEDIA_TYPE}, text/html, application/xhtml+xml`
-              : "text/html, application/xhtml+xml",
-        },
-        method: "GET",
-      },
-      {
-        ...(options.frame === undefined ? {} : { frame: options.frame }),
-        method: "get",
-      },
+      options.frame === undefined ? {} : { frame: options.frame },
     );
+  }
+
+  async refresh({ frame }: RefreshOptions = {}): Promise<void> {
+    do {
+      // A refresh could cancel a form POST or show data from before it.
+      while (this.#saves.size > 0) {
+        const results = await Promise.all(this.#saves);
+        // Keep the form after a failed POST, and the page when it opens another.
+        if (results.includes(false)) return;
+      }
+      if (this.#tree === undefined || this.#isLoading(frame)) return;
+      if (frame === undefined) await this.#refreshPage();
+      else await this.#refreshFrame(frame);
+      // A form POST that started meanwhile has stopped this refresh.
+    } while (this.#saves.size > 0);
+  }
+
+  #isLoading(frame: string | undefined): boolean {
+    return [requestSlot(frame), requestSlot(undefined)].some(
+      (slot) => this.#requests.get(slot)?.isRefresh === false,
+    );
+  }
+
+  async #refreshPage(): Promise<void> {
+    const routeUrl = this.#snapshot.url;
+    const url = this.#documentRequestUrl || routeUrl;
+    await this.#get(url, {
+      isRefresh: true,
+      ...(routeUrl === url ? {} : { routeUrl }),
+    });
+  }
+
+  async #refreshFrame(id: string): Promise<void> {
+    const pageUrl = this.#documentRequestUrl || this.#snapshot.url;
+    const frame = this.#frameStates.get(id);
+    if (frame === undefined) {
+      this.#report(new FrameMissingError(id, pageUrl), pageUrl);
+      return;
+    }
+    const url = frame.url ?? frame.src ?? pageUrl;
+    await this.#get(url, { frame: id, isRefresh: true });
   }
 
   async submit(options: SubmitOptions): Promise<void> {
@@ -369,7 +390,11 @@ export class TurboLiteRuntime {
       await this.#navigate("push", url);
       return;
     }
-    await this.#request(
+    if (options.method === "post") {
+      for (const { controller, isRefresh } of this.#requests.values())
+        if (isRefresh) controller.abort();
+    }
+    const sent = this.#request(
       url,
       {
         ...(body === undefined ? {} : { body }),
@@ -381,6 +406,13 @@ export class TurboLiteRuntime {
         method: options.method,
       },
     );
+    if (options.method === "post") this.#saves.add(sent);
+    try {
+      await sent;
+    } finally {
+      this.#saves.delete(sent);
+    }
+    await this.#refreshIfAsked();
   }
 
   async preloadFrame(frameId: string): Promise<void> {
@@ -534,14 +566,39 @@ export class TurboLiteRuntime {
     );
   }
 
+  async #get(
+    url: string,
+    target: Omit<RequestTarget, "method">,
+  ): Promise<void> {
+    const html = "text/html, application/xhtml+xml";
+    const Accept =
+      target.frame !== undefined || this.#options.navigation === undefined
+        ? html
+        : `${VISIT_MEDIA_TYPE}, ${html}`;
+    await this.#request(
+      url,
+      { headers: { Accept }, method: "GET" },
+      { ...target, method: "get" },
+    );
+    await this.#refreshIfAsked();
+  }
+
+  /** Runs a `refresh` Stream when the request that brought it has ended. */
+  async #refreshIfAsked(): Promise<void> {
+    if (!this.#isRefreshAsked) return;
+    this.#isRefreshAsked = false;
+    await this.refresh();
+  }
+
+  /** Ends with false when the request failed or its answer opens another page. */
   async #request(
     url: string,
     init: RequestInit,
     target: RequestTarget,
-  ): Promise<void> {
-    if (this.#disposed) return;
-    const slot =
-      target.frame === undefined ? "document" : `frame:${target.frame}`;
+  ): Promise<boolean> {
+    if (this.#disposed) return false;
+    let canRefresh = true;
+    const slot = requestSlot(target.frame);
     if (target.frame === undefined) {
       this.#requests.get(slot)?.controller.abort();
     } else {
@@ -554,14 +611,15 @@ export class TurboLiteRuntime {
     const generation = this.#documentGeneration;
     const id = ++this.#nextRequest;
     const controller = new AbortController();
-    this.#requests.set(slot, { controller, id });
+    const isRefresh = target.isRefresh === true;
+    this.#requests.set(slot, { controller, id, isRefresh });
     this.#emit();
 
     try {
       const headers = new Headers(init.headers);
       if (target.frame !== undefined) headers.set("Turbo-Frame", target.frame);
       const response = await abortable(
-        this.#options.fetch(url, {
+        this.#options.fetch(this.#resolve(url), {
           ...init,
           headers,
           redirect: "follow",
@@ -569,11 +627,14 @@ export class TurboLiteRuntime {
         }),
         controller.signal,
       );
-      if (!this.#owns(slot, id, generation)) return;
+      canRefresh =
+        response.status < 400 && mediaType(response) !== VISIT_MEDIA_TYPE;
+      if (!this.#owns(slot, id, generation)) return canRefresh;
       await this.#applyResponse(response, url, target, () =>
         this.#owns(slot, id, generation),
       );
     } catch (error) {
+      if (!isAbort(error)) canRefresh = false;
       if (!isAbort(error) && this.#owns(slot, id, generation))
         this.#report(error, url);
     } finally {
@@ -588,13 +649,16 @@ export class TurboLiteRuntime {
           this.#scheduleEagerFrames();
       }
     }
+    return canRefresh;
   }
 
   #owns(slot: string, id: number, generation: number): boolean {
+    const request = this.#requests.get(slot);
     return (
       !this.#disposed &&
       generation === this.#documentGeneration &&
-      this.#requests.get(slot)?.id === id
+      request?.id === id &&
+      !request.controller.signal.aborted
     );
   }
 
@@ -725,7 +789,14 @@ export class TurboLiteRuntime {
         throw new FrameMissingError(target.frame, finalUrl);
       this.#tree = replaced;
       this.#syncFrames();
-      this.#setFrameState(target.frame, "loaded", finalUrl);
+      // The URL of a form POST cannot be loaded again, but that of its redirect can.
+      const canLoad =
+        target.method === "get" || !sameDocumentUrl(finalUrl, requestedUrl);
+      this.#setFrameState(
+        target.frame,
+        "loaded",
+        canLoad ? finalUrl : undefined,
+      );
       this.#snapshot = {
         ...this.#snapshot,
         revision: this.#snapshot.revision + 1,
@@ -934,26 +1005,7 @@ export class TurboLiteRuntime {
       this.#emit();
     }
     if (changed) this.#scheduleEagerFrames();
-    if (refresh) {
-      const routeUrl = this.#snapshot.url;
-      const documentUrl = this.#documentRequestUrl || routeUrl;
-      await this.#request(
-        documentUrl,
-        {
-          headers: {
-            Accept:
-              this.#options.navigation === undefined
-                ? "text/html, application/xhtml+xml"
-                : `${VISIT_MEDIA_TYPE}, text/html, application/xhtml+xml`,
-          },
-          method: "GET",
-        },
-        {
-          method: "get",
-          ...(routeUrl === documentUrl ? {} : { routeUrl }),
-        },
-      );
-    }
+    if (refresh) this.#isRefreshAsked = true;
   }
 
   async #commitPreparedFrame(
@@ -985,6 +1037,7 @@ export class TurboLiteRuntime {
     this.#emit();
     await this.#applyStreams(prepared.parsed.streams, prepared.finalUrl);
     this.#scheduleEagerFrames(frameId);
+    await this.#refreshIfAsked();
   }
 
   #syncFrames(): void {
@@ -1003,7 +1056,7 @@ export class TurboLiteRuntime {
           next.set(frame.id, { ...frame, state: current.state });
         } else {
           if (current !== undefined) {
-            const slot = `frame:${frame.id}`;
+            const slot = requestSlot(frame.id);
             this.#requests.get(slot)?.controller.abort();
             this.#requests.delete(slot);
             this.#preloadRequests.get(frame.id)?.controller.abort();
@@ -1019,7 +1072,7 @@ export class TurboLiteRuntime {
     }
     for (const [id] of this.#frameStates) {
       if (next.has(id)) continue;
-      this.#requests.get(`frame:${id}`)?.controller.abort();
+      this.#requests.get(requestSlot(id))?.controller.abort();
       this.#preloadRequests.get(id)?.controller.abort();
       this.#preloadRequests.delete(id);
       this.#preparedFrames.delete(id);

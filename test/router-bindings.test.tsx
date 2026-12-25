@@ -16,6 +16,7 @@ import {
   createComponentRenderer,
   TurboLiteProvider,
   useTurboLiteLink,
+  useTurboLiteRuntime,
 } from "../src/index.js";
 import { TurboLiteReactNavigationRoute } from "../src/react-navigation.js";
 import { TurboLiteReactRouterRoute } from "../src/react-router.js";
@@ -89,6 +90,15 @@ function LinkButton({ children }: { children?: ReactNode }) {
   );
 }
 
+function RefreshButton() {
+  const runtime = useTurboLiteRuntime();
+  return (
+    <button onClick={() => void runtime.refresh()} type="button">
+      Refresh
+    </button>
+  );
+}
+
 function passthrough(type: string): ComponentType<Record<string, unknown>> {
   return function Passthrough({ children }) {
     return createElement(
@@ -102,6 +112,7 @@ function passthrough(type: string): ComponentType<Record<string, unknown>> {
 const renderer = createComponentRenderer({
   components: {
     LinkButton: LinkButton as ComponentType<Record<string, unknown>>,
+    RefreshButton,
     Screen: passthrough("screen"),
     Text: passthrough("text"),
   },
@@ -228,6 +239,25 @@ describe("first-party router bindings", () => {
     expect(routerMocks.expoPush).not.toHaveBeenCalledWith(
       expect.stringContaining("/screens"),
     );
+  });
+
+  it("refreshes a prefixed Expo document in place", async () => {
+    routerMocks.expoParams = { __turboLitePath: ["cart"], q: ["wash", "fold"] };
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        response("<Screen><Text>One</Text><RefreshButton/></Screen>"),
+      )
+      .mockResolvedValueOnce(response("<Screen><Text>Two</Text></Screen>"));
+    renderRoute(<TurboLiteExpoRoute documentBasePath="/screens" />, fetch);
+    await screen.findByText("One");
+    fireEvent.click(screen.getByText("Refresh"));
+    await screen.findByText("Two");
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(
+      Array(2).fill("https://app.test/screens/cart?q=wash&q=fold"),
+    );
+    expect(routerMocks.expoPush).not.toHaveBeenCalled();
+    expect(routerMocks.expoReplace).not.toHaveBeenCalled();
   });
 
   it("uses the separate document path for the Expo index route", async () => {

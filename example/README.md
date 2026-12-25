@@ -2,7 +2,9 @@
 
 This Expo app exercises the public package entrypoint, not private runtime
 files. It covers native history, links, eager and lazy Frames, Frame preloading,
-GET and POST forms, ordered Streams, and unknown-wrapper diagnostics. It uses
+GET and POST forms, ordered Streams, and unknown-wrapper diagnostics. A second
+screen covers a Frame and page refresh, a nested Frame, and a submit with a button
+value. It uses
 the first-party Expo Router route component; the app contains no navigation
 adapter or shadow history. The visible request counter proves one GET for a
 pushed destination and no additional GET when Back restores the source route.
