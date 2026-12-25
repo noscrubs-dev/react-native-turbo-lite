@@ -1460,4 +1460,37 @@ describe("TurboLiteRuntime Frames in redrawn content", () => {
       Object.keys(runtime.getSnapshot().frames.inner ?? {}).sort(),
     ).toEqual(["id", "loading", "src", "state"]);
   });
+
+  it("loads an eager Frame again after its own form redraws it", async () => {
+    const { runtime, shown, urls } = await nested("eager");
+    await runtime.submit(post("/replace", "inner"));
+    await settle();
+    expect(shown()).toEqual(["Real 2", "loaded"]);
+    expect(urls).toEqual(["/replace", "/inner"]);
+  });
+
+  it.each([
+    [
+      "a failed link",
+      (runtime: Runtime) => runtime.visit("/fail", { frame: "inner" }),
+    ],
+    [
+      "a form with a Stream answer",
+      (runtime: Runtime) => runtime.submit(post("/other", "inner")),
+    ],
+  ])("keeps the opened link in an eager Frame after %s", async (_, request) => {
+    const { answer, hold, runtime, shown, urls } = await nested("eager");
+    await runtime.visit("/plan-b", { frame: "inner" });
+    hold("/fail");
+    const ended = request(runtime);
+    await answer(
+      "/fail",
+      response("{}", { contentType: "application/json", status: 500 }),
+    );
+    await ended;
+    await runtime.submit(post("/other"));
+    await settle();
+    expect(shown()).toEqual(["/plan-b", "loaded"]);
+    expect(urls).not.toContain("/inner");
+  });
 });
