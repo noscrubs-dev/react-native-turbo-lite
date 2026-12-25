@@ -94,6 +94,8 @@ function asError(error: unknown, url: string): TurboLiteError {
   });
 }
 
+const HTML_ACCEPT = "text/html, application/xhtml+xml";
+
 interface RequestTarget {
   frame?: string;
   isRefresh?: boolean;
@@ -349,70 +351,57 @@ export class TurboLiteRuntime {
       this.#report(error, options.action);
       return;
     }
-    const headers: Record<string, string> = {};
-    let body: string | undefined;
+    const target = options.frame === undefined ? {} : { frame: options.frame };
     if (options.method === "get") {
-      headers.Accept =
-        options.frame === undefined
-          ? this.#options.navigation === undefined
-            ? "text/html, application/xhtml+xml"
-            : `${VISIT_MEDIA_TYPE}, text/html, application/xhtml+xml`
-          : "text/html, application/xhtml+xml";
-      const base = this.#options.baseUrl ?? this.#snapshot.url;
-      try {
-        const parsed = new URL(url, base);
-        parsed.search = encodeEntries(options.entries);
-        url = parsed.href;
-      } catch {
-        const query = encodeEntries(options.entries);
-        const hashIndex = url.indexOf("#");
-        const hash = hashIndex < 0 ? "" : url.slice(hashIndex);
-        const withoutHash = hashIndex < 0 ? url : url.slice(0, hashIndex);
-        const queryIndex = withoutHash.indexOf("?");
-        const path =
-          queryIndex < 0 ? withoutHash : withoutHash.slice(0, queryIndex);
-        url = `${path}${query === "" ? "" : `?${query}`}${hash}`;
-      }
-    } else {
-      headers.Accept =
-        options.frame === undefined && this.#options.navigation !== undefined
-          ? `${STREAM_MEDIA_TYPE}, ${VISIT_MEDIA_TYPE}, text/html, application/xhtml+xml`
-          : `${STREAM_MEDIA_TYPE}, text/html, application/xhtml+xml`;
-      body = encodeEntries(options.entries);
-      headers["Content-Type"] =
-        "application/x-www-form-urlencoded;charset=UTF-8";
-    }
-    if (
-      options.method === "get" &&
-      options.frame === undefined &&
-      this.#options.navigation !== undefined
-    ) {
-      await this.#navigate("push", url);
+      url = this.#formUrl(url, options.entries);
+      if (options.frame === undefined && this.#options.navigation !== undefined)
+        await this.#navigate("push", url);
+      else await this.#get(url, target);
       return;
     }
-    if (options.method === "post") {
-      for (const { controller, isRefresh } of this.#requests.values())
-        if (isRefresh) controller.abort();
-    }
-    const sent = this.#request(
+    const Accept =
+      options.frame === undefined && this.#options.navigation !== undefined
+        ? `${STREAM_MEDIA_TYPE}, ${VISIT_MEDIA_TYPE}, ${HTML_ACCEPT}`
+        : `${STREAM_MEDIA_TYPE}, ${HTML_ACCEPT}`;
+    for (const { controller, isRefresh } of this.#requests.values())
+      if (isRefresh) controller.abort();
+    const save = this.#request(
       url,
       {
-        ...(body === undefined ? {} : { body }),
-        headers,
-        method: options.method.toUpperCase(),
+        body: encodeEntries(options.entries),
+        headers: {
+          Accept,
+          "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+        },
+        method: "POST",
       },
-      {
-        ...(options.frame === undefined ? {} : { frame: options.frame }),
-        method: options.method,
-      },
+      { ...target, method: "post" },
     );
-    if (options.method === "post") this.#saves.add(sent);
+    this.#saves.add(save);
     try {
-      await sent;
+      await save;
     } finally {
-      this.#saves.delete(sent);
+      this.#saves.delete(save);
     }
     await this.#refreshIfAsked();
+  }
+
+  /** The URL of a GET form, whose fields replace the query of its action. */
+  #formUrl(url: string, entries: readonly FormEntry[]): string {
+    const query = encodeEntries(entries);
+    try {
+      const parsed = new URL(url, this.#options.baseUrl ?? this.#snapshot.url);
+      parsed.search = query;
+      return parsed.href;
+    } catch {
+      const hashIndex = url.indexOf("#");
+      const hash = hashIndex < 0 ? "" : url.slice(hashIndex);
+      const withoutHash = hashIndex < 0 ? url : url.slice(0, hashIndex);
+      const queryIndex = withoutHash.indexOf("?");
+      const path =
+        queryIndex < 0 ? withoutHash : withoutHash.slice(0, queryIndex);
+      return `${path}${query === "" ? "" : `?${query}`}${hash}`;
+    }
   }
 
   async preloadFrame(frameId: string): Promise<void> {
@@ -570,11 +559,10 @@ export class TurboLiteRuntime {
     url: string,
     target: Omit<RequestTarget, "method">,
   ): Promise<void> {
-    const html = "text/html, application/xhtml+xml";
     const Accept =
-      target.frame !== undefined || this.#options.navigation === undefined
-        ? html
-        : `${VISIT_MEDIA_TYPE}, ${html}`;
+      target.frame === undefined && this.#options.navigation !== undefined
+        ? `${VISIT_MEDIA_TYPE}, ${HTML_ACCEPT}`
+        : HTML_ACCEPT;
     await this.#request(
       url,
       { headers: { Accept }, method: "GET" },
