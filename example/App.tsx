@@ -203,8 +203,8 @@ function liveFetch(path: string, init: RequestInit): Response | undefined {
       `<turbo-frame id="inner"><Text>Inner answer ${++innerAnswers}</Text></turbo-frame>`,
     );
   }
-  if (path === "/tips") {
-    const fields = new URLSearchParams(String(init.body));
+  if (path === "/tips" && init.method === "POST") {
+    const fields = new URLSearchParams(String(init.body ?? ""));
     const isSaved = fields.get("tip") !== "0";
     const text = isSaved ? "Saved" : "Refused";
     return new Response(

@@ -56,6 +56,7 @@ class FormFields {
   }
 
   update(token: symbol, name: string, value: string): void {
+    if (!this.#fields.has(token)) return;
     this.#fields.set(token, [name, value]);
   }
 
@@ -442,8 +443,8 @@ function FormBoundary({
         return;
       }
       const values = fields.entries();
-      // `onPress={submit}` passes its event here, which has no `name`.
-      if (submitter?.name)
+      // `onPress={submit}` passes its event here, which has no string `name`.
+      if (typeof submitter?.name === "string" && submitter.name.length > 0)
         values.push([submitter.name, String(submitter.value ?? "")]);
       const entries = Object.freeze(
         values.map(([name, value]) =>
@@ -478,7 +479,7 @@ function FormBoundary({
 
 export function useTurboLiteField(
   name: string,
-  initialValue = "",
+  initialValue: string | number | boolean = "",
 ): { setValue(value: string | number | boolean): void; value: string } {
   const form = useContext(FormContext);
   if (form === undefined) {

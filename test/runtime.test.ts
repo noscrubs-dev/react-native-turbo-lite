@@ -1509,6 +1509,53 @@ describe("TurboLiteRuntime Frames in redrawn content", () => {
     await ended;
     expect(shown()).toEqual(["Real 2", "loaded"]);
   });
+
+  it("keeps a Frame without a src loaded after a failed link", async () => {
+    const runtime = new TurboLiteRuntime({
+      baseUrl: "https://app.test",
+      fetch: async (url) => {
+        if (url.endsWith("/fail"))
+          return response("{}", {
+            contentType: "application/json",
+            status: 500,
+          });
+        return response(
+          '<Screen><turbo-frame id="inline">Inline</turbo-frame></Screen>',
+        );
+      },
+    });
+    await runtime.load("/page");
+    await runtime.visit("/fail", { frame: "inline" });
+    expect(runtime.getSnapshot().frames.inline?.state).toBe("loaded");
+  });
+
+  it("does not retry an unrelated failed eager Frame when a Frame form fails", async () => {
+    const urls: string[] = [];
+    const runtime = new TurboLiteRuntime({
+      baseUrl: "https://app.test",
+      fetch: async (url) => {
+        const path = new URL(url).pathname;
+        urls.push(path);
+        if (path === "/page") {
+          return response(
+            '<Screen><turbo-frame id="broken" src="/broken">Wait</turbo-frame><turbo-frame id="ok">Ok</turbo-frame></Screen>',
+          );
+        }
+        return response("{}", {
+          contentType: "application/json",
+          status: 500,
+        });
+      },
+    });
+    await runtime.load("/page");
+    await settle();
+    expect(urls).toEqual(["/page", "/broken"]);
+    await runtime.submit(post("/save", "ok"));
+    await settle();
+    expect(urls).toEqual(["/page", "/broken", "/save"]);
+    expect(runtime.getSnapshot().frames.broken?.state).toBe("idle");
+    expect(runtime.getSnapshot().frames.ok?.state).toBe("loaded");
+  });
 });
 
 describe("TurboLiteRuntime refresh", () => {
@@ -1926,11 +1973,154 @@ describe("TurboLiteRuntime refresh", () => {
   });
 
   it("does not load after the screen is gone", async () => {
-    const { runtime, urls } = await cartScreen();
+    const { errors, runtime, urls } = await cartScreen();
     void runtime.submit(post("/save"));
-    const waiting = runtime.refresh();
+    const waiting = [runtime.refresh(), runtime.refresh({ frame: "missing" })];
     runtime.dispose();
-    await waiting;
+    await Promise.all(waiting);
     expect(urls()).toEqual(["/save"]);
+    expect(errors).toEqual([]);
+  });
+
+  it("keeps the committed page when refresh returns 204 with a router", async () => {
+    const { answer, errors, runtime, text } = await cartScreen({
+      navigation: { push: vi.fn(), replace: vi.fn() },
+    });
+    const refresh = runtime.refresh();
+    await answer("/cart", response(null, { status: 204 }));
+    await refresh;
+    expect(text("status")).toBe("Ready");
+    expect(errors).toEqual([]);
+  });
+
+  it("does not refresh the old page when another document commits during the wait", async () => {
+    const { answer, errors, runtime, text, urls } = await cartScreen();
+    void runtime.submit(post("/save", "panel"));
+    const waiting = [runtime.refresh(), runtime.refresh({ frame: "panel" })];
+    const nextPage = runtime.load("/account");
+    await answer(
+      "/account",
+      response('<Screen><Text id="status">Account</Text></Screen>'),
+    );
+    await nextPage;
+    await Promise.all(waiting);
+    expect(text("status")).toBe("Account");
+    expect(urls()).toEqual(["/save", "/account"]);
+    expect(errors).toEqual([]);
+  });
+
+  it("coalesces concurrent refreshes waiting on a form POST", async () => {
+    const { answer, runtime, text, urls } = await cartScreen();
+    void runtime.submit(post("/save"));
+    const first = runtime.refresh();
+    const second = runtime.refresh();
+    await answer("/save", response(null, { status: 204 }));
+    await settle();
+    expect(urls()).toEqual(["/save", "/cart"]);
+    await answer("/cart", cart("Fresh"));
+    await Promise.all([first, second]);
+    expect(text("status")).toBe("Fresh");
+  });
+
+  it("keeps errors when a second form fails before the first finishes", async () => {
+    const { answer, runtime, text, urls } = await cartScreen();
+    void runtime.submit(post("/first", "panel"));
+    const waiting = runtime.refresh();
+    void runtime.submit(post("/second"));
+    await answer(
+      "/second",
+      response('<Screen><Text id="status">Invalid</Text></Screen>', {
+        status: 422,
+      }),
+    );
+    await answer("/first", response(frameOf("Saved")));
+    await waiting;
+    expect(text("status")).toBe("Invalid");
+    expect(urls()).toEqual(["/first", "/second"]);
+  });
+
+  it("keeps 422 errors in an eager Frame after a follow-up Stream or error", async () => {
+    const { answer, runtime, text, urls } = await cartScreen();
+    const update = runtime.submit(post("/panel-update"));
+    // Put an eager Frame into the tree and load it.
+    await answer(
+      "/panel-update",
+      stream("box", '<turbo-frame id="panel" src="/panel">Wait</turbo-frame>'),
+    );
+    await update;
+    await settle();
+    await answer(
+      "/panel",
+      response('<turbo-frame id="panel" src="/panel">Initial</turbo-frame>'),
+    );
+    // Form POST inside eager Frame returns 422 at the same URL.
+    const invalid = runtime.submit(post("/save", "panel"));
+    await answer(
+      "/save",
+      response('<turbo-frame id="panel" src="/panel">Fix error</turbo-frame>', {
+        status: 422,
+      }),
+    );
+    await invalid;
+    // Follow-up Stream inside that Frame must not trigger an eager reload of /panel.
+    const other = runtime.submit(post("/other", "panel"));
+    await answer("/other", stream("status", "Updated"));
+    await other;
+    await settle();
+    expect(text("panel")).toBe("Fix error");
+    expect(urls().filter((url) => url === "/panel")).toHaveLength(1);
+  });
+
+  it("waits for a POST when a subscriber calls refresh synchronously during emit", async () => {
+    const { answer, runtime, urls } = await cartScreen();
+    let triggered = false;
+    const unsubscribe = runtime.subscribe(() => {
+      if (!triggered && runtime.getSnapshot().pending) {
+        triggered = true;
+        void runtime.refresh();
+      }
+    });
+    const save = runtime.submit(post("/save", "panel"));
+    expect(urls()).toEqual(["/save"]);
+    unsubscribe();
+    await answer("/save", response(frameOf("Saved")));
+    await save;
+    await settle();
+    expect(urls()).toEqual(["/save", "/cart"]);
+    await answer("/cart", cart("After"));
+  });
+
+  it("refreshes a Frame using a same-URL 303 redirect target", async () => {
+    const { answer, runtime, urls } = await cartScreen();
+    const save = runtime.submit(post("/comments", "panel"));
+    const redirected = response(frameOf("Posted"), {
+      redirected: true,
+      url: "https://app.test/comments",
+    });
+    await answer("/comments", redirected);
+    await save;
+    const refresh = runtime.refresh({ frame: "panel" });
+    await settle();
+    expect(urls()).toEqual(["/comments", "/comments"]);
+    await answer("/comments", response(frameOf("Reloaded")));
+    await refresh;
+  });
+
+  it("reports a cross-origin Frame src on refresh without aborting in-flight work", async () => {
+    const { answer, errors, isAborted, runtime } = await cartScreen();
+    const update = runtime.submit(post("/panel-update"));
+    await answer(
+      "/panel-update",
+      stream(
+        "box",
+        '<turbo-frame id="panel" src="https://evil.test/panel" loading="lazy">Wait</turbo-frame>',
+      ),
+    );
+    await update;
+    void runtime.refresh({ frame: "panel" });
+    await settle();
+    expect(errors.at(-1)?.code).toBe("http");
+    expect(runtime.getSnapshot().frames.panel?.state).toBe("idle");
+    expect(isAborted("/panel-update")).toBe(false);
   });
 });
