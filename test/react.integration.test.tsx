@@ -746,6 +746,10 @@ describe("useTurboLiteForm submit", () => {
       { name: "save", value: false },
       { name: "clear" },
       { name: "", value: "unnamed" },
+      { name: 123, value: "not-a-string" } as unknown as {
+        name: string;
+        value: string;
+      },
     ]) {
       act(() => form().submit(button));
       await act(async () => posts.at(-1)?.answer(saved()));
@@ -755,6 +759,7 @@ describe("useTurboLiteForm submit", () => {
       "tip=10",
       "tip=10&save=false",
       "tip=10&clear=",
+      "tip=10",
       "tip=10",
     ]);
   });
