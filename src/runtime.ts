@@ -101,7 +101,7 @@ interface RequestTarget {
   routeUrl?: string;
 }
 
-function requestSlot(frame: string | undefined): string {
+function requestSlot(frame?: string): string {
   return frame === undefined ? "document" : `frame:${frame}`;
 }
 
@@ -316,7 +316,7 @@ export class TurboLiteRuntime {
   }
 
   #isLoading(frame: string | undefined): boolean {
-    return [requestSlot(frame), requestSlot(undefined)].some(
+    return [requestSlot(frame), requestSlot()].some(
       (slot) => this.#requests.get(slot)?.isRefresh === false,
     );
   }
@@ -634,9 +634,10 @@ export class TurboLiteRuntime {
         this.#owns(slot, id, generation),
       );
     } catch (error) {
-      if (!isAbort(error)) canRefresh = false;
-      if (!isAbort(error) && this.#owns(slot, id, generation))
-        this.#report(error, url);
+      if (!isAbort(error)) {
+        canRefresh = false;
+        if (this.#owns(slot, id, generation)) this.#report(error, url);
+      }
     } finally {
       if (this.#requests.get(slot)?.id === id) {
         this.#requests.delete(slot);

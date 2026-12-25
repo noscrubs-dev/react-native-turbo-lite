@@ -1530,6 +1530,7 @@ describe("TurboLiteRuntime refresh", () => {
 
   const cartScreen = async (options: Partial<TurboLiteRuntimeOptions> = {}) => {
     const requests: Array<{
+      accept: string | null;
       answer(value: Response | Promise<Response>): void;
       signal: AbortSignal;
       url: string;
@@ -1540,6 +1541,7 @@ describe("TurboLiteRuntime refresh", () => {
       fetch: (url, init) =>
         new Promise((answer) => {
           requests.push({
+            accept: new Headers(init.headers).get("Accept"),
             answer,
             signal: init.signal as AbortSignal,
             // Throws for a relative URL, which React Native cannot load.
@@ -1560,6 +1562,7 @@ describe("TurboLiteRuntime refresh", () => {
     const text = (id: string) =>
       textContent(nodeById(runtime.getSnapshot().tree, id));
     return {
+      accept: (url: string) => find(url).accept,
       answer: async (url: string, value: Response | Promise<Response>) => {
         find(url).answer(value);
         await settle();
@@ -1652,6 +1655,41 @@ describe("TurboLiteRuntime refresh", () => {
     await Promise.all(calls);
     expect(text("status")).toBe("New");
     expect(runtime.getSnapshot().pending).toBe(false);
+  });
+
+  it("also waits for a form POST that is sent during the wait", async () => {
+    const { answer, isAborted, runtime, urls } = await cartScreen();
+    void runtime.submit(post("/first"));
+    void runtime.refresh();
+    await settle();
+    void runtime.submit(post("/second", "panel"));
+    await answer("/first", stream("status", "Saved"));
+    expect(isAborted("/second")).toBe(false);
+    expect(urls()).toEqual(["/first", "/second"]);
+    await answer("/second", response(frameOf("Saved")));
+    expect(urls()).toEqual(["/first", "/second", "/cart"]);
+  });
+
+  it("still loads when a second POST replaces the first one", async () => {
+    const { answer, runtime, urls } = await cartScreen();
+    void runtime.submit(post("/first"));
+    void runtime.refresh();
+    await settle();
+    void runtime.submit(post("/second"));
+    await answer("/second", stream("status", "Saved"));
+    expect(urls()).toEqual(["/first", "/second", "/cart"]);
+  });
+
+  it("loads after a failed POST whose error handler throws", async () => {
+    const onError = vi.fn(() => {
+      throw new Error("Bug in the app");
+    });
+    const { answer, runtime, urls } = await cartScreen({ onError });
+    const save = runtime.submit(post("/save"));
+    void answer("/save", Promise.reject(new Error("Offline")));
+    await expect(save).rejects.toThrow("Bug in the app");
+    void runtime.refresh();
+    expect(urls()).toEqual(["/save", "/cart"]);
   });
 
   it("keeps the errors of a rejected POST on the screen", async () => {
@@ -1839,6 +1877,52 @@ describe("TurboLiteRuntime refresh", () => {
     expect(isAborted("/account")).toBe(false);
     expect(urls()).toEqual(["/save", "/account"]);
     expect(errors).toEqual([]);
+  });
+
+  it("does nothing while a GET form loads the same Frame", async () => {
+    const { answer, runtime, urls } = await cartScreen();
+    void runtime.submit({ ...post("/search", "panel"), method: "get" });
+    const refresh = runtime.refresh({ frame: "panel" });
+    await answer("/search", response(frameOf("Found")));
+    await refresh;
+    expect(urls()).toEqual(["/search"]);
+  });
+
+  it("runs the refresh Stream of a preloaded Frame when it is shown", async () => {
+    const { answer, runtime, urls } = await cartScreen();
+    const preload = runtime.preloadFrame("panel");
+    await settle();
+    await answer(
+      "/panel",
+      response(
+        `<Screen>${frameOf("Real")}<turbo-stream action="refresh"></turbo-stream></Screen>`,
+      ),
+    );
+    await preload;
+    expect(urls()).toEqual(["/panel"]);
+    void runtime.loadFrame("panel");
+    await settle();
+    expect(urls()).toEqual(["/panel", "/cart"]);
+  });
+
+  it("uses the URL of a redirect when there is no router", async () => {
+    const { answer, runtime } = await cartScreen();
+    void runtime.refresh();
+    await answer(
+      "/cart",
+      response("<Screen/>", { url: "https://app.test/basket" }),
+    );
+    expect(runtime.getSnapshot().url).toBe("https://app.test/basket");
+  });
+
+  it("asks for a visit directive for the page, but not for a Frame", async () => {
+    const { accept, runtime } = await cartScreen({
+      navigation: { push: vi.fn(), replace: vi.fn() },
+    });
+    void runtime.refresh({ frame: "panel" });
+    void runtime.refresh();
+    expect(accept("/panel")).not.toContain("turbo-lite.visit");
+    expect(accept("/cart")).toContain("turbo-lite.visit");
   });
 
   it("does not load after the screen is gone", async () => {

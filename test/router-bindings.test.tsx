@@ -90,10 +90,13 @@ function LinkButton({ children }: { children?: ReactNode }) {
   );
 }
 
-function RefreshButton() {
+function RefreshButton({ frame }: { frame?: string }) {
   const runtime = useTurboLiteRuntime();
   return (
-    <button onClick={() => void runtime.refresh()} type="button">
+    <button
+      onClick={() => void runtime.refresh(frame ? { frame } : {})}
+      type="button"
+    >
       Refresh
     </button>
   );
@@ -258,6 +261,22 @@ describe("first-party router bindings", () => {
     );
     expect(routerMocks.expoPush).not.toHaveBeenCalled();
     expect(routerMocks.expoReplace).not.toHaveBeenCalled();
+  });
+
+  it("refreshes a Frame without a src from the prefixed Expo document", async () => {
+    routerMocks.expoParams = { __turboLitePath: ["cart"] };
+    const fetch = vi.fn(async () =>
+      response(
+        '<Screen><turbo-frame id="total"><Text>One</Text></turbo-frame><RefreshButton frame="total"/></Screen>',
+      ),
+    );
+    renderRoute(<TurboLiteExpoRoute documentBasePath="/screens" />, fetch);
+    fireEvent.click(await screen.findByText("Refresh"));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(fetch).toHaveBeenLastCalledWith(
+      "https://app.test/screens/cart",
+      expect.anything(),
+    );
   });
 
   it("uses the separate document path for the Expo index route", async () => {
