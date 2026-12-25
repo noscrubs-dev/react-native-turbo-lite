@@ -114,6 +114,32 @@ must stay.
 
 Do not record a preload as an impression. Record visibility after commit.
 
+## Refresh
+
+```tsx
+function RefreshStatus() {
+  const runtime = useTurboLiteRuntime()
+
+  useEffect(() => {
+    const timer = setInterval(
+      () => void runtime.refresh({ frame: "status" }),
+      60_000,
+    )
+    return () => clearInterval(timer)
+  }, [runtime])
+
+  return null
+}
+```
+
+Without `frame`, the whole page loads again. A Frame loads the last URL that was
+opened in it, else its `src`. A refresh waits for running form POSTs. It does not load
+after one that fails or opens another page, so the errors stay visible. The next
+refresh loads again.
+
+A refresh mounts its content again and shows it as loading. For a timer, refresh a
+small Frame, and keep inputs, maps, and scroll views outside of it.
+
 ## Streams
 
 Turbo Lite supports same-response Stream actions targeting exact IDs:

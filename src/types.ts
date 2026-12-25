@@ -151,6 +151,11 @@ export interface VisitOptions {
   history?: TurboLiteVisitHistory;
 }
 
+export interface RefreshOptions {
+  /** Refresh one Frame. Default: the whole page. */
+  frame?: string;
+}
+
 export interface SubmitOptions {
   action: string;
   method: "get" | "post";

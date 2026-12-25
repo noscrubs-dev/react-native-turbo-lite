@@ -174,6 +174,28 @@ function save(id: string) {
 The extra value goes after the fields and belongs to that submit only. A field with
 the same name is still sent, and Rails uses the last one.
 
+## Refreshing
+
+`refresh()` loads the page or one Frame again, without a change to native history:
+
+```tsx
+const runtime = useTurboLiteRuntime()
+
+await runtime.refresh()                    // the page
+await runtime.refresh({ frame: "status" }) // one Frame
+```
+
+- It waits for running form POSTs, so it never cancels one. When a POST fails or
+  opens another page, a refresh that waited for it does not load, so the errors
+  stay on the screen. The next refresh loads again.
+- A Frame loads the last URL that was opened in it, else its `src`.
+- A new refresh replaces an older one. While the page or the same Frame is loading,
+  a refresh does nothing. A page refresh replaces all Frames, also one that is
+  loading a link.
+
+A refresh mounts its content again, as a link does. For a timer, refresh a small
+Frame, and keep inputs, maps, and scroll views outside of it.
+
 ## Lazy Frames and preloading
 
 Frames without `loading`, or with `loading="eager"`, load automatically. A lazy
@@ -233,7 +255,7 @@ and lazy Frames, preloading, GET and POST forms, Streams, and error reporting.
 - `createComponentRenderer`, `normalizeTagName`
 - `useTurboLiteLink`, `useTurboLiteField`, `useTurboLiteForm`,
   `useTurboLiteFrame`
-- `TurboLiteRuntime`, `useTurboLiteRuntime`
+- `TurboLiteRuntime`, `useTurboLiteRuntime` (with `refresh()`)
 - Typed errors and adapter, Frame, node, limit, and request types
 - `parseDocument` and `parseStreamResponse` for protocol tooling
 
