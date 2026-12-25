@@ -96,8 +96,8 @@ export interface TurboLiteFormSubmission {
 
 /** One more value to send, as the pressed button of an HTML form does. */
 export interface Submitter {
-  name: string;
-  value?: string | number | boolean;
+  readonly name: string;
+  readonly value?: string | number | boolean;
 }
 
 export interface TurboLiteFormController {
