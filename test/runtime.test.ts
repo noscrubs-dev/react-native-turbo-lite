@@ -1508,4 +1508,51 @@ describe("TurboLiteRuntime Frames in redrawn content", () => {
     await ended;
     expect(shown()).toEqual(["Real 2", "loaded"]);
   });
+
+  it("keeps a Frame without a src loaded after a failed link", async () => {
+    const runtime = new TurboLiteRuntime({
+      baseUrl: "https://app.test",
+      fetch: async (url) => {
+        if (url.endsWith("/fail"))
+          return response("{}", {
+            contentType: "application/json",
+            status: 500,
+          });
+        return response(
+          '<Screen><turbo-frame id="inline">Inline</turbo-frame></Screen>',
+        );
+      },
+    });
+    await runtime.load("/page");
+    await runtime.visit("/fail", { frame: "inline" });
+    expect(runtime.getSnapshot().frames.inline?.state).toBe("loaded");
+  });
+
+  it("does not retry an unrelated failed eager Frame when a Frame form fails", async () => {
+    const urls: string[] = [];
+    const runtime = new TurboLiteRuntime({
+      baseUrl: "https://app.test",
+      fetch: async (url) => {
+        const path = new URL(url).pathname;
+        urls.push(path);
+        if (path === "/page") {
+          return response(
+            '<Screen><turbo-frame id="broken" src="/broken">Wait</turbo-frame><turbo-frame id="ok">Ok</turbo-frame></Screen>',
+          );
+        }
+        return response("{}", {
+          contentType: "application/json",
+          status: 500,
+        });
+      },
+    });
+    await runtime.load("/page");
+    await settle();
+    expect(urls).toEqual(["/page", "/broken"]);
+    await runtime.submit(post("/save", "ok"));
+    await settle();
+    expect(urls).toEqual(["/page", "/broken", "/save"]);
+    expect(runtime.getSnapshot().frames.broken?.state).toBe("idle");
+    expect(runtime.getSnapshot().frames.ok?.state).toBe("loaded");
+  });
 });

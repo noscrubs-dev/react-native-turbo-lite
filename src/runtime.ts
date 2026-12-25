@@ -125,7 +125,9 @@ interface PreloadRequest {
 interface FrameRecord extends TurboLiteFrameSnapshot {
   /** The React key of its node, which is new in new markup. */
   readonly key: string;
-  /** The URL of its content. Not set while it shows its placeholder. */
+  /** True while the Frame displays committed content rather than its placeholder. */
+  readonly loaded: boolean;
+  /** The last GETtable URL committed in this Frame, if any. */
   readonly url?: string;
 }
 
@@ -211,7 +213,8 @@ export class TurboLiteRuntime {
 
   #emit(): void {
     const frames: Record<string, TurboLiteFrameSnapshot> = {};
-    for (const [id, { key: _key, url: _url, ...frame }] of this.#frameStates)
+    for (const [id, { key: _key, loaded: _loaded, url: _url, ...frame }] of this
+      .#frameStates)
       frames[id] = frame;
     const next: TurboLiteSnapshot = {
       frames,
@@ -552,6 +555,10 @@ export class TurboLiteRuntime {
       this.#setFrameState(target.frame, "loading");
     }
     const generation = this.#documentGeneration;
+    const frameKey =
+      target.frame === undefined
+        ? undefined
+        : this.#frameStates.get(target.frame)?.key;
     const id = ++this.#nextRequest;
     const controller = new AbortController();
     this.#requests.set(slot, { controller, id });
@@ -581,11 +588,20 @@ export class TurboLiteRuntime {
         this.#requests.delete(slot);
         const frame = this.#frameStates.get(target.frame ?? "");
         if (frame?.state === "loading")
-          this.#setFrameState(frame.id, frame.url ? "loaded" : "idle");
+          this.#setFrameState(frame.id, frame.loaded ? "loaded" : "idle");
         this.#emit();
-        // Not after a GET in a Frame, which would repeat a failed load.
-        if (target.frame === undefined || target.method === "post")
+        if (target.frame === undefined) {
           this.#scheduleEagerFrames();
+        } else if (
+          frame !== undefined &&
+          frame.key !== frameKey &&
+          !frame.loaded &&
+          frame.loading === "eager" &&
+          frame.src !== undefined
+        ) {
+          // Reload only this Frame when it was redrawn while its own request ran.
+          void this.loadFrame(frame.id);
+        }
       }
     }
   }
@@ -999,8 +1015,12 @@ export class TurboLiteRuntime {
         if (isSame && current.key === frame.key) {
           next.set(frame.id, current);
         } else if (isSame && current.state !== "loaded") {
-          // New markup has only the placeholder.
-          next.set(frame.id, { ...frame, state: current.state });
+          // New markup has only the placeholder unless the Frame has no src.
+          next.set(frame.id, {
+            ...frame,
+            loaded: frame.src === undefined,
+            state: current.state,
+          });
         } else {
           if (current !== undefined) {
             const slot = `frame:${frame.id}`;
@@ -1011,6 +1031,7 @@ export class TurboLiteRuntime {
           }
           next.set(frame.id, {
             ...frame,
+            loaded: frame.src === undefined,
             state: frame.src === undefined ? "loaded" : "idle",
           });
           this.#preparedFrames.delete(frame.id);
@@ -1019,7 +1040,9 @@ export class TurboLiteRuntime {
     }
     for (const [id] of this.#frameStates) {
       if (next.has(id)) continue;
-      this.#requests.get(`frame:${id}`)?.controller.abort();
+      const slot = `frame:${id}`;
+      this.#requests.get(slot)?.controller.abort();
+      this.#requests.delete(slot);
       this.#preloadRequests.get(id)?.controller.abort();
       this.#preloadRequests.delete(id);
       this.#preparedFrames.delete(id);
@@ -1037,6 +1060,7 @@ export class TurboLiteRuntime {
     if (frame !== undefined)
       this.#frameStates.set(frameId, {
         ...frame,
+        loaded: state === "loaded" ? true : frame.loaded,
         state,
         ...(url === undefined ? {} : { url }),
       });
