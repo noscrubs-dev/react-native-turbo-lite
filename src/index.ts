@@ -26,6 +26,7 @@ export {
   type FormEntry,
   type RendererContext,
   type SubmitOptions,
+  type Submitter,
   type TurboLiteErrorHandler,
   type TurboLiteFetch,
   type TurboLiteFormController,

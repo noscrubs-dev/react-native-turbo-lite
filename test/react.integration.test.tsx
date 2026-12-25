@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -6,8 +7,18 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import type { ComponentType, ReactNode } from "react";
-import { createElement, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Activity,
+  type ComponentType,
+  createContext,
+  createElement,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createComponentRenderer,
@@ -652,5 +663,178 @@ describe("React root adapter integration", () => {
     fireEvent.click(await screen.findByText("Delete"));
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(errors).toEqual(["Unsupported Turbo Lite form method: delete"]);
+  });
+});
+
+describe("useTurboLiteForm submit", () => {
+  type Form = ReturnType<typeof useTurboLiteForm>;
+  type Field = ReturnType<typeof useTurboLiteField>;
+
+  /** A form whose POSTs stay open until the test answers them. */
+  const renderForm = async (
+    options: {
+      components?: Record<string, ComponentType<Record<string, unknown>>>;
+      markup?: string;
+    } = {},
+  ) => {
+    const current: { fields: Record<string, Field>; form?: Form } = {
+      fields: {},
+    };
+    const posts: Array<{ answer(value: Response): void; body: string }> = [];
+    function Field({ name, value }: Record<string, unknown>) {
+      current.fields[String(name)] = useTurboLiteField(
+        String(name),
+        String(value),
+      );
+      return null;
+    }
+    function Submit() {
+      current.form = useTurboLiteForm();
+      return <span>{current.form.pending ? "pending" : "idle"}</span>;
+    }
+    const renderer = createComponentRenderer({
+      components: { Field, Screen, Submit, Text, ...options.components },
+    });
+    render(
+      <TurboLiteProvider
+        baseUrl="https://app.test"
+        fetch={async (_url, init) => {
+          if (init.method === "POST") {
+            return new Promise((answer) => {
+              posts.push({ answer, body: String(init.body) });
+            });
+          }
+          return response(
+            `<Screen><form action="/save" method="post">${options.markup ?? '<Field name="tip" value="10"/>'}<Submit/></form><Text id="status">Ready</Text></Screen>`,
+          );
+        }}
+        renderer={renderer}
+      >
+        <TurboLiteScreen url="/form" />
+      </TurboLiteProvider>,
+    );
+    await screen.findByText("idle");
+    const form = (): Form => {
+      if (current.form === undefined) throw new Error("No form");
+      return current.form;
+    };
+    const field = (name: string): Field => {
+      const found = current.fields[name];
+      if (found === undefined) throw new Error(`No field ${name}`);
+      return found;
+    };
+    return { field, form, posts };
+  };
+  const saved = () =>
+    response(
+      '<turbo-stream action="update" target="status"><template>Saved</template></turbo-stream>',
+      { contentType: "text/vnd.turbo-stream.html" },
+    );
+
+  it("sends one more value after the fields, for that submit only", async () => {
+    const { form, posts } = await renderForm();
+    act(() => form().submit({ name: "tip", value: 0 }));
+    expect(form().submission?.entries).toEqual([
+      ["tip", "10"],
+      ["tip", "0"],
+    ]);
+    expect(Object.isFrozen(form().submission?.entries[1])).toBe(true);
+    await act(async () => posts[0]?.answer(saved()));
+
+    for (const button of [
+      undefined,
+      { name: "save", value: false },
+      { name: "clear" },
+      { name: "", value: "unnamed" },
+      { name: 123, value: "not-a-string" } as unknown as {
+        name: string;
+        value: string;
+      },
+    ]) {
+      act(() => form().submit(button));
+      await act(async () => posts.at(-1)?.answer(saved()));
+    }
+    expect(posts.map(({ body }) => body)).toEqual([
+      "tip=10&tip=0",
+      "tip=10",
+      "tip=10&save=false",
+      "tip=10&clear=",
+      "tip=10",
+      "tip=10",
+    ]);
+  });
+
+  it("sends a value that was set in the same event", async () => {
+    const { field, form, posts } = await renderForm();
+    act(() => {
+      field("tip").setValue(15);
+      field("tip").setValue(20);
+      form().submit();
+    });
+    expect(posts.map(({ body }) => body)).toEqual(["tip=20"]);
+    expect(field("tip").value).toBe("20");
+  });
+
+  it("sends a value that a child sets before the field is ready", async () => {
+    function Parent({ children }: Record<string, unknown>) {
+      const { setValue } = useTurboLiteField("note", "first");
+      return (
+        <NoteContext.Provider value={setValue}>
+          {children as ReactNode}
+        </NoteContext.Provider>
+      );
+    }
+    const NoteContext = createContext<(value: string) => void>(() => {});
+    function Child() {
+      const setNote = useContext(NoteContext);
+      useEffect(() => setNote("from child"), [setNote]);
+      return null;
+    }
+    const { form, posts } = await renderForm({
+      components: { Child, Parent },
+      markup: "<Parent><Child/></Parent>",
+    });
+    act(() => form().submit());
+    expect(posts[0]?.body).toBe("note=from+child");
+  });
+
+  it("does not send a field again when its value is set after it is gone", async () => {
+    let hide: () => void = () => {};
+    let setGone: (value: string) => void = () => {};
+    function Inner() {
+      setGone = useTurboLiteField("gone", "1").setValue;
+      return null;
+    }
+    function Outer() {
+      const [shown, setShown] = useState(true);
+      hide = () => setShown(false);
+      return shown ? <Inner /> : null;
+    }
+    const { form, posts } = await renderForm({
+      components: { Outer },
+      markup: '<Field name="tip" value="10"/><Outer/>',
+    });
+    act(() => hide());
+    act(() => setGone("2"));
+    act(() => form().submit());
+    expect(posts[0]?.body).toBe("tip=10");
+  });
+
+  it("keeps the latest value when React runs its effects again", async () => {
+    let setMode: (mode: "hidden" | "visible") => void = () => {};
+    function Hideable({ children }: Record<string, unknown>) {
+      const [mode, set] = useState<"hidden" | "visible">("visible");
+      setMode = set;
+      return <Activity mode={mode}>{children as ReactNode}</Activity>;
+    }
+    const { field, form, posts } = await renderForm({
+      components: { Hideable },
+      markup: '<Hideable><Field name="tip" value="10"/></Hideable>',
+    });
+    act(() => field("tip").setValue("25"));
+    await act(async () => setMode("hidden"));
+    await act(async () => setMode("visible"));
+    act(() => form().submit());
+    expect(posts[0]?.body).toBe("tip=25");
   });
 });
