@@ -1494,6 +1494,21 @@ describe("TurboLiteRuntime Frames in redrawn content", () => {
     expect(shown()).toEqual(["/plan-b", "loaded"]);
     expect(urls).not.toContain("/inner");
   });
+
+  it("keeps the content of a preloaded Frame after a failed link", async () => {
+    const { answer, hold, runtime, shown } = await nested("lazy");
+    await runtime.visit("/link", { frame: "outer" });
+    await runtime.preloadFrame("inner");
+    await runtime.loadFrame("inner");
+    hold("/fail");
+    const ended = runtime.visit("/fail", { frame: "inner" });
+    await answer(
+      "/fail",
+      response("{}", { contentType: "application/json", status: 500 }),
+    );
+    await ended;
+    expect(shown()).toEqual(["Real 2", "loaded"]);
+  });
 });
 
 describe("TurboLiteRuntime refresh", () => {
