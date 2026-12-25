@@ -231,9 +231,10 @@ export function replaceFrame(
 
 export function collectFrames(
   root: InternalNode,
-): Array<{ id: string; loading: "eager" | "lazy"; src?: string }> {
+): Array<{ id: string; key: string; loading: "eager" | "lazy"; src?: string }> {
   const frames: Array<{
     id: string;
+    key: string;
     loading: "eager" | "lazy";
     src?: string;
   }> = [];
@@ -246,6 +247,7 @@ export function collectFrames(
       if (typeof id === "string") {
         frames.push({
           id,
+          key: node.key,
           loading,
           ...(typeof src === "string" && src.length > 0 ? { src } : {}),
         });

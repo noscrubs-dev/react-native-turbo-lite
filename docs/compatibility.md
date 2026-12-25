@@ -15,6 +15,7 @@ tests in this repository.
 | Unsafe-form visit directive | Supported | Push by default; replace only when explicit; destination performs one GET |
 | Direct `422` form document | Supported | Validation renders on the source route without a history change |
 | Eager and lazy Frames and `Turbo-Frame` request header | Supported | Host signals native visibility through `useTurboLiteFrame` |
+| Frame inside redrawn content | Supported | Loads again: eager at once, lazy at the next `load()` |
 | Frame preload | Supported | Fetches and validates without committing UI or history; later load reuses it |
 | Nearest-Frame link/form targeting and `_top` | Supported | Named exact Frame targets also work |
 | GET and URL-encoded POST forms | Supported | Ordered/repeated entries plus form-local pending and immutable submission state via hooks |

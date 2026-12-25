@@ -65,6 +65,10 @@ The native host signals visibility for a lazy Frame by calling `load()` from
 `useTurboLiteFrame()`. Calling `preload()` first fetches and validates the same
 document but keeps both the current UI and native navigation unchanged.
 
+A Frame with a `src` that arrives again inside other content, such as an outer Frame
+or a replaced section, is a new Frame. Its markup is a placeholder, so it loads
+again. A request of that Frame that is already running goes on and fills it.
+
 ## Default parser limits
 
 | Limit | Default |
