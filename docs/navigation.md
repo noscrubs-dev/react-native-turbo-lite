@@ -106,7 +106,7 @@ destination on another origin.
 | Unsafe form returns a visit directive | Destination performs one GET | Directive action |
 | Unsafe form returns a `422` document | Errors render on the source route | No change |
 | Turbo Stream or Frame response | Current route updates | No change |
-| Turbo Stream refresh | Current route-owned document GET repeats in place | No change |
+| Turbo Stream refresh or `runtime.refresh()` | Current route-owned document GET repeats in place | No change |
 | Unsafe form, Frame, or refresh returns `204` | Current document stays visible | No change |
 | Route-owned document GET returns `204` | Rejected and reported; route has no committed document | Already-pushed entry remains |
 

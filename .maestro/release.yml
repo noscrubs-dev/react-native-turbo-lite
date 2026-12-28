@@ -72,3 +72,27 @@ appId: dev.turbolite.example
     direction: UP
 - assertVisible:
     id: "request-count-8"
+# Refresh, nested Frame, and submit from code
+- scrollUntilVisible:
+    element:
+      text: "Open refresh and submit"
+    direction: DOWN
+- tapOn: "Open refresh and submit"
+- assertVisible: "Refresh and submit"
+- assertVisible: "Live answer 1"
+- assertVisible: "Inner answer 1"
+- tapOn: "Refresh Frame"
+- assertVisible: "Live answer 2"
+- assertVisible: "Inner answer 2"
+- assertNotVisible: "Inner placeholder"
+- tapOn: "Refresh page"
+- assertVisible: "Live answer 3"
+- assertVisible: "Inner answer 3"
+- scrollUntilVisible:
+    element:
+      text: "No tip yet"
+    direction: DOWN
+- tapOn: "Tip 5"
+- assertVisible: "Saved: tapped 5, tip 5"
+- tapOn: "Tip 0"
+- assertVisible: "Refused: tapped 0, tip 0"

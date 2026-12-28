@@ -55,6 +55,13 @@ A GET form follows browser semantics: its encoded controls replace the action
 URL's existing query rather than being appended to it. Ordered and repeated
 field values are preserved.
 
+## Refresh
+
+A `refresh` Stream and `runtime.refresh()` load the current document again. They wait
+for every running form POST. Answer a rejected form with a 4xx, such as `422`: a
+waiting refresh then does not load, and the errors stay on the screen. It also does
+not load after a visit directive, which opens another page.
+
 ## Frames
 
 Every `turbo-frame` requires a unique, non-empty `id`. A `src` request includes

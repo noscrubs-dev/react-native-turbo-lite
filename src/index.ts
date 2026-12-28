@@ -24,6 +24,7 @@ export {
   DEFAULT_TURBO_LITE_LIMITS,
   type DecodeAttribute,
   type FormEntry,
+  type RefreshOptions,
   type RendererContext,
   type SubmitOptions,
   type Submitter,

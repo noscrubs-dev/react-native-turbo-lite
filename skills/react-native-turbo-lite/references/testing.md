@@ -29,6 +29,8 @@ Rails response, and a device screenshot does not prove cancellation races.
 | Expo document prefix | Visible URL, push/replace, Back, links, forms, and Frames omit the prefix; mount and refresh GET the prefixed path with repeated query and hash intact |
 | Native GET redirect | Direct replace directive; canonical route GETs once; followed document fails closed |
 | Refresh | Current document reloads in place; no duplicate Back entry |
+| Refresh and save | A refresh never cancels a form POST; it loads after it, and not after one that fails or opens another page |
+| Frame refresh | The last URL of the Frame loads again, also after a redirected form, else its `src`; never a POST URL |
 | Button value | `submit({ name, value })` sends the value after the fields, once; a value set in the same event is sent |
 | Eager Frame | Automatic request with matching `Turbo-Frame` header |
 | Nested Frame | After its outer Frame or section is replaced, an eager Frame loads again and a lazy one loads at the next `load()` |

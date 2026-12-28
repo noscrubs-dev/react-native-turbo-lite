@@ -50,6 +50,9 @@ release work, read [references/testing.md](references/testing.md).
 - Put app authentication, tenant headers, retries, telemetry, and connectivity
   policy in the fetch adapter. Return ordinary `Response` objects, including
   valid 422 document responses.
+- Use `runtime.refresh()` for polling, pull to refresh, and coming back to a
+  screen, not `visit()`, which can cancel a form POST. Keep inputs, maps, and
+  scroll views outside of a Frame that a timer refreshes.
 - Render package errors in host-owned UI or telemetry through `onError`. The
   runtime deliberately keeps the last committed UI and owns no error screen.
 

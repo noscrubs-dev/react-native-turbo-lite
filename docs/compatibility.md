@@ -21,6 +21,7 @@ tests in this repository.
 | GET and URL-encoded POST forms | Supported | Ordered/repeated entries plus form-local pending and immutable submission state via hooks |
 | Submit with a button value | Supported | `submit({ name, value })` sends it after the fields, for that submit only |
 | `formaction` and other submitter attributes | Not supported | Use one form for each action |
+| Page and Frame refresh | Supported | `runtime.refresh()` and the `refresh` Stream; waits for form POSTs; a Frame loads its last URL, else `src` |
 | Same-request Stream siblings | Supported | Embedded document Streams or a Frame/form response |
 | `append`, `prepend`, `replace`, `update`, `remove`, `before`, `after`, `refresh` | Supported | Exact ID only; source order |
 | Direct-child ID collision behavior | Supported | Existing matching direct child is replaced |
