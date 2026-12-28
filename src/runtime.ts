@@ -122,6 +122,15 @@ interface PreloadRequest {
   src: string;
 }
 
+interface FrameRecord extends TurboLiteFrameSnapshot {
+  /** The React key of its node, which is new in new markup. */
+  readonly key: string;
+  /** True while the Frame displays committed content rather than its placeholder. */
+  readonly loaded: boolean;
+  /** The last GETtable URL committed in this Frame, if any. */
+  readonly url?: string;
+}
+
 export class TurboLiteRuntime {
   readonly #options: Required<Pick<TurboLiteRuntimeOptions, "fetch">> &
     Omit<TurboLiteRuntimeOptions, "fetch" | "limits"> & {
@@ -132,7 +141,7 @@ export class TurboLiteRuntime {
     string,
     { controller: AbortController; id: number }
   >();
-  readonly #frameStates = new Map<string, TurboLiteFrameSnapshot>();
+  readonly #frameStates = new Map<string, FrameRecord>();
   readonly #preparedFrames = new Map<string, PreparedFrame>();
   readonly #preloadRequests = new Map<string, PreloadRequest>();
   #nextRequest = 0;
@@ -203,7 +212,10 @@ export class TurboLiteRuntime {
   }
 
   #emit(): void {
-    const frames = Object.fromEntries(this.#frameStates);
+    const frames: Record<string, TurboLiteFrameSnapshot> = {};
+    for (const [id, { key: _key, loaded: _loaded, url: _url, ...frame }] of this
+      .#frameStates)
+      frames[id] = frame;
     const next: TurboLiteSnapshot = {
       frames,
       pending: this.#requests.size > 0 || this.#activeNavigation !== undefined,
@@ -543,6 +555,10 @@ export class TurboLiteRuntime {
       this.#setFrameState(target.frame, "loading");
     }
     const generation = this.#documentGeneration;
+    const frameKey =
+      target.frame === undefined
+        ? undefined
+        : this.#frameStates.get(target.frame)?.key;
     const id = ++this.#nextRequest;
     const controller = new AbortController();
     this.#requests.set(slot, { controller, id });
@@ -570,14 +586,22 @@ export class TurboLiteRuntime {
     } finally {
       if (this.#requests.get(slot)?.id === id) {
         this.#requests.delete(slot);
-        if (
-          target.frame !== undefined &&
-          this.#frameStates.get(target.frame)?.state === "loading"
-        ) {
-          this.#setFrameState(target.frame, "idle");
-        }
+        const frame = this.#frameStates.get(target.frame ?? "");
+        if (frame?.state === "loading")
+          this.#setFrameState(frame.id, frame.loaded ? "loaded" : "idle");
         this.#emit();
-        if (target.frame === undefined) this.#scheduleEagerFrames();
+        if (target.frame === undefined) {
+          this.#scheduleEagerFrames();
+        } else if (
+          frame !== undefined &&
+          frame.key !== frameKey &&
+          !frame.loaded &&
+          frame.loading === "eager" &&
+          frame.src !== undefined
+        ) {
+          // Reload only this Frame when it was redrawn while its own request ran.
+          void this.loadFrame(frame.id);
+        }
       }
     }
   }
@@ -717,7 +741,7 @@ export class TurboLiteRuntime {
         throw new FrameMissingError(target.frame, finalUrl);
       this.#tree = replaced;
       this.#syncFrames();
-      this.#setFrameState(target.frame, "loaded");
+      this.#setFrameState(target.frame, "loaded", finalUrl);
       this.#snapshot = {
         ...this.#snapshot,
         revision: this.#snapshot.revision + 1,
@@ -969,7 +993,7 @@ export class TurboLiteRuntime {
     this.#preparedFrames.delete(frameId);
     this.#tree = replaced;
     this.#syncFrames();
-    this.#setFrameState(frameId, "loaded");
+    this.#setFrameState(frameId, "loaded", prepared.finalUrl);
     this.#snapshot = {
       ...this.#snapshot,
       revision: this.#snapshot.revision + 1,
@@ -980,16 +1004,23 @@ export class TurboLiteRuntime {
   }
 
   #syncFrames(): void {
-    const next = new Map<string, TurboLiteFrameSnapshot>();
+    const next = new Map<string, FrameRecord>();
     if (this.#tree !== undefined) {
       for (const frame of collectFrames(this.#tree)) {
         const current = this.#frameStates.get(frame.id);
-        if (
+        const isSame =
           current !== undefined &&
           current.src === frame.src &&
-          current.loading === frame.loading
-        ) {
+          current.loading === frame.loading;
+        if (isSame && current.key === frame.key) {
           next.set(frame.id, current);
+        } else if (isSame && current.state !== "loaded") {
+          // New markup has only the placeholder unless the Frame has no src.
+          next.set(frame.id, {
+            ...frame,
+            loaded: frame.src === undefined,
+            state: current.state,
+          });
         } else {
           if (current !== undefined) {
             const slot = `frame:${frame.id}`;
@@ -1000,6 +1031,7 @@ export class TurboLiteRuntime {
           }
           next.set(frame.id, {
             ...frame,
+            loaded: frame.src === undefined,
             state: frame.src === undefined ? "loaded" : "idle",
           });
           this.#preparedFrames.delete(frame.id);
@@ -1008,7 +1040,9 @@ export class TurboLiteRuntime {
     }
     for (const [id] of this.#frameStates) {
       if (next.has(id)) continue;
-      this.#requests.get(`frame:${id}`)?.controller.abort();
+      const slot = `frame:${id}`;
+      this.#requests.get(slot)?.controller.abort();
+      this.#requests.delete(slot);
       this.#preloadRequests.get(id)?.controller.abort();
       this.#preloadRequests.delete(id);
       this.#preparedFrames.delete(id);
@@ -1020,10 +1054,16 @@ export class TurboLiteRuntime {
   #setFrameState(
     frameId: string,
     state: TurboLiteFrameSnapshot["state"],
+    url?: string,
   ): void {
     const frame = this.#frameStates.get(frameId);
     if (frame !== undefined)
-      this.#frameStates.set(frameId, { ...frame, state });
+      this.#frameStates.set(frameId, {
+        ...frame,
+        loaded: state === "loaded" ? true : frame.loaded,
+        state,
+        ...(url === undefined ? {} : { url }),
+      });
   }
 
   #scheduleEagerFrames(excludedFrame?: string): void {

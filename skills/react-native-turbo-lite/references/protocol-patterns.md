@@ -106,6 +106,12 @@ viewability—not a timer. `preload()` fetches, parses, and validates but does n
 render or navigate. `load()` reuses a valid prepared response. A new document
 invalidates prepared Frames.
 
+When a Frame, link, form, or Stream redraws the content around a Frame, that Frame
+is new: it shows its placeholder and loads its `src` again. Call `load()` from the
+component inside a lazy Frame, as above, because it mounts again with the new
+placeholder. So put only a placeholder in a Frame with a `src`, not content that
+must stay.
+
 Do not record a preload as an impression. Record visibility after commit.
 
 ## Streams
