@@ -1,9 +1,9 @@
 # Turbo compatibility matrix
 
-This is the intentional `0.2` boundary. “Supported” means covered by automated
+This is the intentional `0.4` boundary. “Supported” means covered by automated
 tests in this repository.
 
-| Turbo behavior | 0.2 | Notes |
+| Turbo behavior | 0.4 | Notes |
 | --- | --- | --- |
 | Document GETs, 422, valid error documents | Supported | First-party bindings own route synchronization |
 | UI while the first document loads | Supported | `fallback` of the route component or `TurboLiteScreen`; the app owns the UI |
