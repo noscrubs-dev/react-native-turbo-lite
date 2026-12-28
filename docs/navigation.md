@@ -94,6 +94,17 @@ All three bindings read `baseUrl` and the renderer from the nearest
 `TurboLiteProvider`. They preserve path, query, and hash while rejecting a
 destination on another origin.
 
+All of them take a `fallback`, which shows until the first document. A React Navigation
+`component` cannot take your own props, so wrap the route once, outside of the navigator:
+
+```tsx
+function TurboDocument() {
+  return <TurboLiteReactNavigationRoute fallback={<DocumentSkeleton />} />
+}
+
+<Stack.Screen name="TurboDocument" component={TurboDocument} />
+```
+
 ## Navigation behavior
 
 | Event | Document | Router history |
@@ -111,8 +122,8 @@ destination on another origin.
 | Route-owned document GET returns `204` | Rejected and reported; route has no committed document | Already-pushed entry remains |
 
 Normal user navigation pushes before the destination GET, so Back keeps
-working. If that GET fails, `onError` reports it; a newly mounted route has no
-package UI until a document commits. Replace is only for an explicit directive.
+working. If that GET fails, `onError` reports it; a newly mounted route shows only
+its `fallback` until a document commits. Replace is only for an explicit directive.
 A failed or invalid form response must not add history.
 
 ## Native navigation directives

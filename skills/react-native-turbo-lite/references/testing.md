@@ -24,6 +24,7 @@ Rails response, and a device screenshot does not prove cancellation races.
 | Behavior | Required proof |
 | --- | --- |
 | Initial screen | One fetch; no native push/replace |
+| Fallback | Shows until the first document, not on a refresh; the host error UI replaces it after a failed first load |
 | User link | One push before fetch; destination GETs once; native Back returns to the retained source |
 | Router bindings | Expo Router, React Navigation, and React Router use only public router state and URL-only entries |
 | Expo document prefix | Visible URL, push/replace, Back, links, forms, and Frames omit the prefix; mount and refresh GET the prefixed path with repeated query and hash intact |

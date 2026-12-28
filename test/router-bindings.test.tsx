@@ -408,6 +408,24 @@ describe("first-party router bindings", () => {
     expect(routerMocks.reactRouterNavigate).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["Expo catch-all", TurboLiteExpoRoute],
+    ["Expo index", TurboLiteExpoIndexRoute],
+    ["React Navigation", TurboLiteReactNavigationRoute],
+    ["React Router", TurboLiteReactRouterRoute],
+  ])(
+    "shows the fallback of the %s route until its document",
+    async (_, Route) => {
+      routerMocks.expoParams = { __turboLitePath: ["cart"] };
+      const document = deferred<Response>();
+      renderRoute(<Route fallback={<i>Skeleton</i>} />, () => document.promise);
+      expect(screen.getByText("Skeleton")).toBeTruthy();
+      document.resolve(response("<Screen><Text>Cart</Text></Screen>"));
+      await screen.findByText("Cart");
+      expect(screen.queryByText("Skeleton")).toBeNull();
+    },
+  );
+
   it("ignores navigation completed by an inactive retained native route", async () => {
     routerMocks.expoParams = { __turboLitePath: ["source"] };
     const fetch = vi.fn(async () =>

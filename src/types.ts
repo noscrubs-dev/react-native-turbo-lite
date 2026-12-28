@@ -82,6 +82,8 @@ export interface TurboLiteProviderProps {
 }
 
 export interface TurboLiteScreenProps {
+  /** Shown until the first document, also after its load fails. */
+  fallback?: ReactNode;
   url: string;
 }
 

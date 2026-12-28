@@ -55,6 +55,9 @@ release work, read [references/testing.md](references/testing.md).
   scroll views outside of a Frame that a timer refreshes.
 - Render package errors in host-owned UI or telemetry through `onError`. The
   runtime deliberately keeps the last committed UI and owns no error screen.
+- Give a skeleton to the route component as `fallback`. Do not read responses in the
+  fetch adapter to find out if the first document is there. The fallback stays after a
+  failed first load, so pass `null` while the error UI shows.
 
 ## Use the high-level surface by default
 
