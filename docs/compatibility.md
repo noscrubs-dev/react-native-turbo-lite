@@ -6,6 +6,7 @@ tests in this repository.
 | Turbo behavior | 0.2 | Notes |
 | --- | --- | --- |
 | Document GETs, 422, valid error documents | Supported | First-party bindings own route synchronization |
+| UI while the first document loads | Supported | `fallback` of the route component or `TurboLiteScreen`; the app owns the UI |
 | Route-owned top-level GET `204` | Rejected with bindings | The already-pushed route reports the missing document; Back remains available |
 | Relative and absolute same-origin links | Supported | Cross-origin visits are rejected |
 | Native GET redirect directive | Supported | Replace-only; canonical route performs one document GET |

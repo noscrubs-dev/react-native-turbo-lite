@@ -5,9 +5,12 @@ import {
   sameOriginRoutePath,
   useTurboLiteRouterBaseUrl,
 } from "./router-binding.js";
+import type { TurboLiteScreenProps } from "./types.js";
 
 /** Route component for a React Router `path="*"` route. */
-export function TurboLiteReactRouterRoute() {
+export function TurboLiteReactRouterRoute({
+  fallback,
+}: Pick<TurboLiteScreenProps, "fallback">) {
   const baseUrl = useTurboLiteRouterBaseUrl();
   const location = useLocation();
   const navigate = useNavigate();
@@ -45,6 +48,7 @@ export function TurboLiteReactRouterRoute() {
   return (
     <TurboLiteRouterScreen
       key={location.key}
+      fallback={fallback}
       navigation={navigation}
       url={url}
     />

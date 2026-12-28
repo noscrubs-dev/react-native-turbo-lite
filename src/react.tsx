@@ -144,23 +144,27 @@ export function useTurboLiteFrame(): TurboLiteFrameController {
   return { ...frame, load, preload };
 }
 
-export function TurboLiteScreen({ url }: TurboLiteScreenProps): ReactNode {
-  return <TurboLiteConfiguredScreen url={url} />;
+export function TurboLiteScreen({
+  fallback,
+  url,
+}: TurboLiteScreenProps): ReactNode {
+  return <TurboLiteConfiguredScreen fallback={fallback} url={url} />;
 }
 
 /** Internal seam used by the first-party router entrypoints. */
 export function TurboLiteRouterScreen({
   documentUrl,
+  fallback,
   navigation,
   url,
-}: {
+}: TurboLiteScreenProps & {
   documentUrl?: string;
   navigation: TurboLiteNavigationAdapter;
-  url: string;
 }): ReactNode {
   return (
     <TurboLiteConfiguredScreen
       {...(documentUrl === undefined ? {} : { documentUrl })}
+      fallback={fallback}
       navigation={navigation}
       url={url}
     />
@@ -180,6 +184,7 @@ export function useTurboLiteProviderBaseUrl(): string {
 
 function TurboLiteConfiguredScreen({
   documentUrl,
+  fallback,
   navigation,
   url,
 }: TurboLiteScreenProps & {
@@ -214,7 +219,9 @@ function TurboLiteConfiguredScreen({
 
   return (
     <RuntimeContext.Provider value={runtime}>
-      {snapshot.tree === undefined ? null : (
+      {snapshot.tree === undefined ? (
+        fallback
+      ) : (
         <RenderNode
           node={snapshot.tree as InternalNode}
           path="$"

@@ -13,6 +13,7 @@ import {
   sameOriginRoutePath,
   useTurboLiteRouterBaseUrl,
 } from "./router-binding.js";
+import type { TurboLiteScreenProps } from "./types.js";
 
 /** Serializable params for a Stack or native-stack Turbo Lite screen. */
 export interface TurboLiteReactNavigationParams {
@@ -20,7 +21,9 @@ export interface TurboLiteReactNavigationParams {
 }
 
 /** Route component for React Navigation Stack and native-stack screens. */
-export function TurboLiteReactNavigationRoute() {
+export function TurboLiteReactNavigationRoute({
+  fallback,
+}: Pick<TurboLiteScreenProps, "fallback">) {
   const baseUrl = useTurboLiteRouterBaseUrl();
   const navigation = useNavigation<NavigationProp<ParamListBase>>();
   const isFocused = useIsFocused();
@@ -69,5 +72,7 @@ export function TurboLiteReactNavigationRoute() {
       "TurboLiteReactNavigationRoute requires serializable route params { url: string }",
     );
   }
-  return <TurboLiteRouterScreen navigation={adapter} url={url} />;
+  return (
+    <TurboLiteRouterScreen fallback={fallback} navigation={adapter} url={url} />
+  );
 }

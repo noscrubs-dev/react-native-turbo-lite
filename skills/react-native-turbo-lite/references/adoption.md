@@ -93,6 +93,14 @@ documentBasePath="/screens"` keeps `/admin/users` visible and fetches
 Dynamic Expo parent routes are unsupported because their path params collide
 with query-param reconstruction.
 
+Every route component takes a `fallback` for the first load, such as a skeleton. It does
+not show on a refresh. After a failed first load it stays, so remove it when the host error
+UI shows:
+
+```tsx
+<TurboLiteExpoRoute fallback={failed ? null : <CartSkeleton />} />
+```
+
 Keep the adapter identities stable. In the current React surface, changing the
 provider configuration creates a new Screen runtime. An inline `onError`,
 renderer, fetch wrapper, or limits object can therefore

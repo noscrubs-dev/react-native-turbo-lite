@@ -11,6 +11,7 @@ import {
   sameOriginRoutePath,
   useTurboLiteRouterBaseUrl,
 } from "./router-binding.js";
+import type { TurboLiteScreenProps } from "./types.js";
 
 type ExpoRouteValue = string | string[] | undefined;
 
@@ -124,7 +125,8 @@ function expoDocumentRequestUrl(
   return `${prefix}${pathname === "/" ? "" : pathname}${queryAndHash}`;
 }
 
-export interface TurboLiteExpoRouteProps {
+export interface TurboLiteExpoRouteProps
+  extends Pick<TurboLiteScreenProps, "fallback"> {
   /** Static URL prefix containing the route, for example `/server`. */
   basePath?: string;
   /** Static backend path prefix used only for route-owned document GETs. */
@@ -134,6 +136,7 @@ export interface TurboLiteExpoRouteProps {
 function ExpoRoute({
   basePath,
   documentBasePath,
+  fallback,
   pathParameter,
 }: TurboLiteExpoRouteProps & { pathParameter?: string }) {
   const baseUrl = useTurboLiteRouterBaseUrl();
@@ -186,6 +189,7 @@ function ExpoRoute({
   return (
     <TurboLiteRouterScreen
       documentUrl={documentUrl}
+      fallback={fallback}
       navigation={navigation}
       url={url}
     />

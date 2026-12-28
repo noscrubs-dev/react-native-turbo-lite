@@ -111,6 +111,18 @@ import { TurboLiteReactRouterRoute } from "react-native-turbo-lite/react-router"
 See [router integration and server responses](./docs/navigation.md) for the
 complete navigation contract.
 
+### While the first document loads
+
+Every route component and `TurboLiteScreen` take a `fallback`, such as a skeleton:
+
+```tsx
+<TurboLiteExpoRoute fallback={failed ? null : <CartSkeleton />} />
+```
+
+It shows until the first document, and not on a refresh or while a Frame loads. If that
+load fails, there is still no document, so the fallback stays. Set `failed` in `onError`
+to show your own error UI instead.
+
 Upgrading from 0.1? Read [Migrating to 0.2](./docs/migrating-to-0.2.md).
 
 ### What happens on a visit
@@ -265,7 +277,7 @@ and lazy Frames, preloading, GET and POST forms, Streams, and error reporting.
   Frame, or safety-limit failures.
 - A stale or cancelled response cannot replace newer work.
 - A destination GET failure reports through `onError`; a newly mounted route
-  has no package UI until a document commits, and Back remains available.
+  shows only its `fallback` until a document commits, and Back remains available.
 - Duplicate active IDs are rejected before commit.
 - Stream siblings apply in source order. Each target mutation is atomic;
   earlier successful siblings remain committed if a later action fails.

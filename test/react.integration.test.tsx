@@ -29,6 +29,7 @@ import {
   useTurboLiteForm,
   useTurboLiteFrame,
   useTurboLiteLink,
+  useTurboLiteRuntime,
 } from "../src/index.js";
 import { TurboLiteRouterScreen } from "../src/react.js";
 import { deferred, response } from "./helpers.js";
@@ -79,6 +80,66 @@ describe("React root adapter integration", () => {
         "data-accessibility-label",
       ),
     ).toBe("title");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the fallback until the first document, and not on a refresh", async () => {
+    const first = deferred<Response>();
+    const second = deferred<Response>();
+    const fetch = vi
+      .fn()
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise);
+    function Refresh() {
+      const runtime = useTurboLiteRuntime();
+      return (
+        <button onClick={() => void runtime.refresh()} type="button">
+          Refresh
+        </button>
+      );
+    }
+    render(
+      <TurboLiteProvider
+        baseUrl="https://app.test"
+        fetch={fetch}
+        renderer={createComponentRenderer({ components: { Refresh, Text } })}
+      >
+        <TurboLiteScreen fallback={<i>Skeleton</i>} url="/cart" />
+      </TurboLiteProvider>,
+    );
+    expect(screen.getByText("Skeleton")).toBeTruthy();
+    first.resolve(response("<Text>Cart 1</Text><Refresh/>"));
+    await screen.findByText("Cart 1");
+    expect(screen.queryByText("Skeleton")).toBeNull();
+
+    fireEvent.click(screen.getByText("Refresh"));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Cart 1")).toBeTruthy();
+    expect(screen.queryByText("Skeleton")).toBeNull();
+    second.resolve(response("<Text>Cart 2</Text>"));
+    await screen.findByText("Cart 2");
+  });
+
+  it("keeps the fallback after a failed first load until the app removes it", async () => {
+    const onError = vi.fn();
+    const fetch = vi.fn().mockRejectedValue(new Error("offline"));
+    const renderer = createComponentRenderer({ components: { Text } });
+    const app = (fallback: ReactNode) => (
+      <TurboLiteProvider
+        baseUrl="https://app.test"
+        fetch={fetch}
+        onError={onError}
+        renderer={renderer}
+      >
+        <TurboLiteScreen fallback={fallback} url="/cart" />
+      </TurboLiteProvider>
+    );
+    const view = render(app(<i>Skeleton</i>));
+    await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+    expect(screen.getByText("Skeleton")).toBeTruthy();
+    view.rerender(app(null));
+    expect(screen.queryByText("Skeleton")).toBeNull();
+    // A new fallback must not load the page again.
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
