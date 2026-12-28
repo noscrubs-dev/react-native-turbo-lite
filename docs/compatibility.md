@@ -18,6 +18,8 @@ tests in this repository.
 | Frame preload | Supported | Fetches and validates without committing UI or history; later load reuses it |
 | Nearest-Frame link/form targeting and `_top` | Supported | Named exact Frame targets also work |
 | GET and URL-encoded POST forms | Supported | Ordered/repeated entries plus form-local pending and immutable submission state via hooks |
+| Submit with a button value | Supported | `submit({ name, value })` sends it after the fields, for that submit only |
+| `formaction` and other submitter attributes | Not supported | Use one form for each action |
 | Same-request Stream siblings | Supported | Embedded document Streams or a Frame/form response |
 | `append`, `prepend`, `replace`, `update`, `remove`, `before`, `after`, `refresh` | Supported | Exact ID only; source order |
 | Direct-child ID collision behavior | Supported | Existing matching direct child is replaced |

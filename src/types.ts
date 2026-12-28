@@ -94,10 +94,19 @@ export interface TurboLiteFormSubmission {
   readonly method: "get" | "post";
 }
 
+/** One more value to send, as the pressed button of an HTML form does. */
+export interface Submitter {
+  readonly name: string;
+  readonly value?: string | number | boolean;
+}
+
 export interface TurboLiteFormController {
   readonly pending: boolean;
   readonly submission?: TurboLiteFormSubmission;
+  /** Send the fields as they are now. Can be used as an event handler. */
   submit(): void;
+  /** Send the fields and, after them, one more value. */
+  submit(submitter: Submitter | undefined): void;
 }
 
 export interface TurboLiteRuntimeOptions {
@@ -118,11 +127,7 @@ export interface TurboLiteSnapshot {
 
 export type TurboLiteFrameLoading = "eager" | "lazy";
 export type TurboLiteFrameState =
-  | "idle"
-  | "preloading"
-  | "preloaded"
-  | "loading"
-  | "loaded";
+  "idle" | "preloading" | "preloaded" | "loading" | "loaded";
 
 export interface TurboLiteFrameSnapshot {
   readonly id: string;

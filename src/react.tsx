@@ -16,6 +16,7 @@ import { createTurboLiteRouterRuntime, TurboLiteRuntime } from "./runtime.js";
 import { normalizeTagName } from "./tags.js";
 import type {
   FormEntry,
+  Submitter,
   TurboLiteErrorHandler,
   TurboLiteFormController,
   TurboLiteFormSubmission,
@@ -55,6 +56,7 @@ class FormFields {
   }
 
   update(token: symbol, name: string, value: string): void {
+    if (!this.#fields.has(token)) return;
     this.#fields.set(token, [name, value]);
   }
 
@@ -415,47 +417,54 @@ function FormBoundary({
     },
     [],
   );
-  const submit = useCallback(() => {
-    if (rawMethod !== "get" && rawMethod !== "post") {
-      report?.(
-        new TurboLiteError(
-          "http",
-          `Unsupported Turbo Lite form method: ${rawMethod}`,
-          { url },
+  const submit = useCallback(
+    (submitter?: Submitter) => {
+      if (rawMethod !== "get" && rawMethod !== "post") {
+        report?.(
+          new TurboLiteError(
+            "http",
+            `Unsupported Turbo Lite form method: ${rawMethod}`,
+            { url },
+          ),
+        );
+        return;
+      }
+      if (
+        enctype !== undefined &&
+        enctype !== "application/x-www-form-urlencoded"
+      ) {
+        report?.(
+          new TurboLiteError(
+            "http",
+            `Unsupported Turbo Lite form encoding: ${enctype}`,
+            { url },
+          ),
+        );
+        return;
+      }
+      const values = fields.entries();
+      // `onPress={submit}` passes its event here, which has no string `name`.
+      if (typeof submitter?.name === "string" && submitter.name.length > 0)
+        values.push([submitter.name, String(submitter.value ?? "")]);
+      const entries = Object.freeze(
+        values.map(([name, value]) =>
+          Object.freeze([name, value] as FormEntry),
         ),
       );
-      return;
-    }
-    if (
-      enctype !== undefined &&
-      enctype !== "application/x-www-form-urlencoded"
-    ) {
-      report?.(
-        new TurboLiteError(
-          "http",
-          `Unsupported Turbo Lite form encoding: ${enctype}`,
-          { url },
-        ),
-      );
-      return;
-    }
-    const entries = Object.freeze(
-      fields
-        .entries()
-        .map(([name, value]) => Object.freeze([name, value] as FormEntry)),
-    );
-    const next = Object.freeze<TurboLiteFormSubmission>({
-      action,
-      entries,
-      method,
-      ...(frame === undefined ? {} : { frame }),
-    });
-    const id = ++submissionId.current;
-    setSubmission(next);
-    void runtime.submit(next).finally(() => {
-      if (submissionId.current === id) setSubmission(undefined);
-    });
-  }, [action, enctype, fields, frame, method, rawMethod, report, runtime, url]);
+      const next = Object.freeze<TurboLiteFormSubmission>({
+        action,
+        entries,
+        method,
+        ...(frame === undefined ? {} : { frame }),
+      });
+      const id = ++submissionId.current;
+      setSubmission(next);
+      void runtime.submit(next).finally(() => {
+        if (submissionId.current === id) setSubmission(undefined);
+      });
+    },
+    [action, enctype, fields, frame, method, rawMethod, report, runtime, url],
+  );
   const value = useMemo<FormValue>(
     () => ({
       fields,
@@ -470,26 +479,33 @@ function FormBoundary({
 
 export function useTurboLiteField(
   name: string,
-  initialValue = "",
+  initialValue: string | number | boolean = "",
 ): { setValue(value: string | number | boolean): void; value: string } {
   const form = useContext(FormContext);
   if (form === undefined) {
     throw new Error("useTurboLiteField requires a <form> ancestor");
   }
   const [value, setState] = useState(String(initialValue));
+  const latest = useRef(value);
   const token = useRef<symbol | undefined>(undefined);
   useEffect(() => {
-    const registered = form.fields.register(name, value);
+    const registered = form.fields.register(name, latest.current);
     token.current = registered;
-    return () => form.fields.unregister(registered);
+    return () => {
+      token.current = undefined;
+      form.fields.unregister(registered);
+    };
   }, [form.fields, name]);
-  useEffect(() => {
-    if (token.current !== undefined)
-      form.fields.update(token.current, name, value);
-  }, [form.fields, name, value]);
-  const setValue = useCallback((next: string | number | boolean) => {
-    setState(String(next));
-  }, []);
+  const setValue = useCallback(
+    (next: string | number | boolean) => {
+      latest.current = String(next);
+      // Not in an effect, so a submit in the same event sends this value.
+      if (token.current !== undefined)
+        form.fields.update(token.current, name, latest.current);
+      setState(latest.current);
+    },
+    [form.fields, name],
+  );
   return { setValue, value };
 }
 
